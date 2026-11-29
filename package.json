@@ -9,6 +9,8 @@
     "dev:relay": "tsx watch server/index.ts",
     "build": "next build",
     "start": "concurrently \"next start\" \"tsx server/index.ts\"",
+    "test:e2e": "tsx server/test/e2e.ts",
+    "test": "tsx server/test/headerParser.test.ts && tsx server/test/rubric.test.ts && tsx src/lib/__tests__/keywords.test.ts && tsx src/lib/__tests__/metrics.test.ts && tsx server/test/e2e.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p server/tsconfig.json"
   },
   "dependencies": {

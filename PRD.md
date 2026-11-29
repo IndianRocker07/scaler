@@ -47,7 +47,7 @@ Status: Draft v1 · 2026-11-29
 ### F3. Real-time duplex voice
 - Mic → 16 kHz PCM → server relay → Sarvam Saaras streaming ASR (code-mixed).
 - Partial transcripts stream to the UI; final segments trigger an LLM turn.
-- LLM: Sarvam `sarvam-105b-conversations`, reasoning off (`reasoning_effort: "none"`), `max_tokens: 100`, streamed. Output protocol:
+- LLM: DeepSeek V4.1 Flash via Sarvam Token Factory (`deepseekv4.1-flash-1017-interactive`), thinking off (`reasoning_effort: "none"`), `max_tokens: 100`, streamed. Output protocol:
   1. First line: JSON header `{"hit_keywords":[],"flagged_keywords":[],"english_bridge":""}`
   2. Then examiner speech: 1–2 short, punchy clauses.
 - Header is parsed the moment its closing brace arrives → HUD updates before speech starts.

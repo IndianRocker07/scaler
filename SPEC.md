@@ -26,7 +26,7 @@ Browser (Next.js, :3000)                      Relay server (Node, :8787)
   config.ts         env, mode configs
   sarvamStt.ts      streaming ASR client
   sarvamTts.ts      streaming TTS client
-  llm.ts            Sarvam chat-completions client (fetch + SSE parser)
+  llm.ts            Sarvam Token Factory (DeepSeek) chat client (fetch + SSE parser)
   headerParser.ts   streaming JSON-header splitter
   prompts.ts        system prompts (rubric pinned first)
   turnEngine.ts     one user turn → header + speech → TTS
@@ -112,7 +112,7 @@ Output contract (must be exact):
 <examiner speech: max 2 short clauses, ≤ 25 words, English, no markdown>
 ```
 - `english_bridge` = a one-line canonical English rephrase of what the student meant **only** if they used vernacular / non-canonical phrasing; else `""`.
-- Params: model from `SARVAM_LLM_MODEL` (default `sarvam-105b-conversations`), `reasoning_effort: "none"`, `max_tokens: 100`, `stream: true`, temperature ~0.4.
+- Params: model from `SARVAM_LLM_MODEL` (default `deepseekv4.1-flash-1017-interactive`, DeepSeek V4.1 Flash via Sarvam Token Factory), `reasoning_effort: "none"` (thinking off), `max_tokens: 100`, `stream: true`, temperature ~0.4.
 - `HeaderParser`: accumulates deltas, tracks brace depth/strings, emits `header` object when the first top-level `}` closes; everything after → speech stream. If parse fails → empty header, treat full text as speech.
 - Speech deltas are chunked at clause boundaries (`, . ? ! ;` or 8+ words) and pushed to TTS with flush per clause.
 
@@ -146,10 +146,11 @@ Output contract (must be exact):
   - Audio arrives as `{"type":"audio","data":{"audio":b64}}`. Strip a 44-byte `RIFF` header if one is present, then forward as a binary frame. `tts_start.sampleRate = 24000`.
   - **Barge-in**: there's no cancel message, so close the socket and **keep one pre-warmed TTS socket** (configured) ready for the next turn.
   - Speakers come from `SARVAM_TTS_SPEAKER_VIVA` / `SARVAM_TTS_SPEAKER_PLACEMENT` env, falling back to `bulbul:v3` speakers if v4 names fail (`BULBUL_MODEL` env).
-- **LLM**: Sarvam chat completions, `POST https://api.sarvam.ai/v1/chat/completions`, using native `fetch`. There's no SDK.
-  - Headers: `api-subscription-key: <key>` and `Authorization: Bearer <key>` (the docs show both).
-  - Body: `{model, messages, stream:true, max_tokens:100, temperature:0.4, reasoning_effort:"none"}`.
-  - The SSE parser assumes the OpenAI-style `data: {...choices[0].delta.content}` and `[DONE]`. That format is unverified, so the parser also accepts `choices[0].message.content` and ignores `:` comment lines and unknown events.
+- **LLM**: DeepSeek V4.1 Flash via Sarvam Token Factory, `POST https://api.sarvam.ai/v2/chat/completions` (`SARVAM_LLM_BASE_URL`), using native `fetch`. There's no SDK. Details: [API_REFERENCE §3b](docs/API_REFERENCE.md).
+  - Headers: `api-subscription-key: <key>` and `Authorization: Bearer <key>` (the docs show both). Key: `SARVAM_TOKEN_FACTORY_KEY` if set, else `SARVAM_API_KEY`.
+  - Body: `{model, messages, stream:true, max_tokens:100, temperature:0.4, reasoning_effort:"none"}`; `response_format:{type:"json_object"}` for rubric JSON mode.
+  - Model: live turns `deepseekv4.1-flash-1017-interactive`; rubric `deepseekv4.1-flash-1017`.
+  - The SSE parser reads `choices[0].delta.content` (speech) and `[DONE]`. It ignores `delta.reasoning_content` (thinking) and `:` comment lines and unknown events. The parser also accepts `choices[0].message.content`.
   - Pass an `AbortSignal` for barge-in.
   - Rubric generation: non-streamed, `response_format:{type:"json_object"}`, with "json" and an example in the prompt. On parse failure, extract the first `{...}` block and retry once.
 
@@ -159,8 +160,10 @@ Palette fixed (see PRD F4). Style is **Y2K Desktop** (Viva = day desktop, Placem
 ## 10. Env
 ```
 SARVAM_API_KEY=
-SARVAM_LLM_MODEL=sarvam-105b-conversations
-SARVAM_RUBRIC_MODEL=sarvam-105b-conversations
+SARVAM_TOKEN_FACTORY_KEY=            # optional; blank = SARVAM_API_KEY
+SARVAM_LLM_BASE_URL=https://api.sarvam.ai/v2
+SARVAM_LLM_MODEL=deepseekv4.1-flash-1017-interactive
+SARVAM_RUBRIC_MODEL=deepseekv4.1-flash-1017
 BULBUL_MODEL=bulbul:v4-flash
 SARVAM_TTS_SPEAKER_VIVA=
 SARVAM_TTS_SPEAKER_PLACEMENT=

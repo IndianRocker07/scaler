@@ -29,7 +29,7 @@ A single, prominent segmented toggle at the top — modeled on the ChatGPT ↔ C
 ## Core loop
 1. **Ingest** — upload PDF / code / README / resume → server parses into a **deterministic JSON rubric**: canonical keywords, conceptual checkpoints, adversarial follow-up probes.
 2. **Pin** — rubric is pinned at the top of the LLM system prompt (byte-stable prefix → maximizes KV prefix caching).
-3. **Duplex voice** — mic audio streams to **Sarvam Saaras** (streaming ASR, code-switched Indic) → transcript → **Sarvam `sarvam-105b-conversations`** (non-reasoning, `max_tokens: 100`) → streams a JSON UI-state header *first* (`hit_keywords`, `flagged_keywords`, `english_bridge`) then short examiner speech → **Sarvam Bulbul** streaming TTS back to the user.
+3. **Duplex voice** — mic audio streams to **Sarvam Saaras** (streaming ASR, code-switched Indic) → transcript → **DeepSeek V4.1 Flash via Sarvam Token Factory** (`deepseekv4.1-flash-1017-interactive`, non-thinking, `max_tokens: 100`) → streams a JSON UI-state header *first* (`hit_keywords`, `flagged_keywords`, `english_bridge`) then short examiner speech → **Sarvam Bulbul** streaming TTS back to the user.
 4. **HUD** — canonical keywords sit on screen; each gets an animated highlighter stroke the instant it's spoken. Vernacular explanations pop an **English keyword-bridge card** asking the user to re-say it canonically.
 5. **Barge-in** — VAD detects hedging/pauses; examiner interrupts (Placement mode tighter than Viva).
 6. **Scorecard** — keyword hit rate, filler count, hesitation pauses, per-checkpoint coverage.
@@ -55,7 +55,7 @@ A single, prominent segmented toggle at the top — modeled on the ChatGPT ↔ C
 |---|---|
 | Speech-to-text | Sarvam AI **Saaras** streaming (WebSocket) |
 | Text-to-speech | Sarvam AI **Bulbul** streaming (WebSocket) |
-| LLM | **Sarvam** chat completions, `sarvam-105b-conversations` (voice-agent model, reasoning off), streamed |
+| LLM | **DeepSeek V4.1 Flash via Sarvam Token Factory** (`deepseekv4.1-flash-1017-interactive`, thinking off), streamed; same `SARVAM_API_KEY` |
 | Web app | Next.js (App Router) + TypeScript + Tailwind |
 | Realtime relay | Node WebSocket server (proxies Sarvam STT/LLM/TTS, keeps the API key server-side) |
 | VAD | Client-side (Silero/WebRTC VAD in browser) + Sarvam VAD signals |

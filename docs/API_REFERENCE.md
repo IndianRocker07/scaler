@@ -2,7 +2,7 @@
 
 Verified 2026-11-29 against live docs via fetch. Anything not confirmed is marked **UNVERIFIED**.
 
-> **Decision (2026-11-29):** the app uses **Sarvam only**: Saaras STT, `sarvam-105b-conversations` LLM, and Bulbul TTS. Section 4 (DeepSeek) is kept for reference only and is not used.
+> **Decision (2026-11-29):** the app uses **Sarvam only**: Saaras STT, **DeepSeek V4.1 Flash served by Sarvam Token Factory** for the LLM (`deepseekv4.1-flash-1017-interactive` for live turns, `deepseekv4.1-flash-1017` for rubric generation), and Bulbul TTS. One `SARVAM_API_KEY` covers all three (an optional `SARVAM_TOKEN_FACTORY_KEY` can override the LLM key). See section 3b. Section 4 (direct DeepSeek API) is kept for reference only and is not used.
 Doc pages were summarized by a fetch tool, so re-check exact field names against the source before shipping.
 
 ---
@@ -115,12 +115,41 @@ socket.convert("namaste"); socket.flush();
 Source: https://docs.sarvam.ai/api-reference/chat/chat-completions.md
 
 - `POST https://api.sarvam.ai/v1/chat/completions`; page says send both `Authorization: Bearer <token>` and `api-subscription-key: <key>` (whether one alone works: UNVERIFIED).
+- **Superseded for this app:** the LLM now uses Token Factory DeepSeek (section 3b). This v1 endpoint is kept for reference only.
 - Models: `sarvam-105b` (128K ctx), `sarvam-105b-conversations` (32K ctx, reasoning off, meant for voice agents). `sarvam-m` / `sarvam-30b` are not listed on this page.
 - OpenAI-style params: `messages, model, temperature, top_p, max_tokens (default 2048), stream, stop, tools, tool_choice, response_format (text|json_object|json_schema), reasoning_effort (none|low|medium|high|max)`; `n` only 1. SSE chunk format is not documented on the page (assume OpenAI-style: UNVERIFIED).
 ```bash
 curl -X POST https://api.sarvam.ai/v1/chat/completions -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
  -d '{"model":"sarvam-105b-conversations","stream":true,"messages":[{"role":"user","content":"Say hi"}]}'
 ```
+
+---
+## 3b. Sarvam Token Factory (DeepSeek) — USED for LLM
+Sources:
+- https://docs.sarvam.ai/api/token-factory/chat-completions.md (endpoints, auth, streaming, response_format)
+- https://docs.sarvam.ai/api-reference/chat/chat-completions-v2.md (V2 request body, reasoning_effort enum per model)
+- https://docs.sarvam.ai/api/token-factory/models/deepseek-v4.1-flash-1017.md (model id, tiers, pricing, caching, speed)
+- https://docs.sarvam.ai/api/token-factory/models.md (model table)
+- https://docs.sarvam.ai/api/token-factory/how-to/adjust-the-models-thinking-level.md (reasoning_effort)
+- https://docs.sarvam.ai/api/token-factory/llms.txt (page index)
+- https://www.sarvam.ai/blogs/sarvam-token-factory/ (launch claims; vendor-reported)
+
+- **Endpoint:** `POST https://api.sarvam.ai/v2/chat/completions` (OpenAI-style body). The app reads the base from `SARVAM_LLM_BASE_URL` (default `https://api.sarvam.ai/v2`). The v1 endpoint does not serve DeepSeek.
+- **Auth:** header `api-subscription-key: <key>`. The page also accepts `Authorization: Bearer <key>`; the app sends both, as before. Examples use `SARVAM_API_KEY`. The page does not state whether a separate Token Factory key exists. The app uses `SARVAM_TOKEN_FACTORY_KEY` if set, else `SARVAM_API_KEY`. Whether a Token Factory-only key works: UNVERIFIED.
+- **Model ids (case-sensitive):**
+  - `deepseekv4.1-flash-1017`: DeepSeek V4.1 Flash, Standard endpoint ("built for background and batch work"). Used for rubric generation. ₹14 in / ₹0.25 cached / ₹55 out per 1M (introductory through end of 2026). Speed: ~80 tok/s (vendor claim).
+  - `deepseekv4.1-flash-1017-interactive`: same model, Interactive endpoint ("about 200 tokens per second per user, built for coding agents"). Used for live turns (latency-sensitive). ₹25 / ₹0.5 / ₹105 per 1M. Speed is a vendor claim.
+  - `deepseekv4-pro` (Provisioned Throughput only), `glm5.3`, `glm5.3-flash`, `gemma4`, `kimi-k3.1-pro`, `qwen38-27b`, `sarvam-105b`, `sarvam-105b-conversations` are also on V2. `GET /v2/models` lists served ids (not called here).
+  - The model page lists the `-interactive` variant's speed/price; the V2 reference lists it in the `none` allowed set. Whether it is a separate endpoint or a flag on the same endpoint is not stated.
+- **Disable thinking:** `reasoning_effort: "none"` (allowed for both `deepseekv4.1-flash-1017` variants). Default when omitted is `high` (thinking on). Alternatives documented on the model page: `thinking: {"type":"disabled"}` and `chat_template_kwargs: {"enable_thinking": false}` (via `extra_body` in SDKs). The app sends `reasoning_effort: "none"` only.
+- **Body the app sends:** `{model, messages, stream, max_tokens, temperature, reasoning_effort:"none"}` plus `response_format:{"type":"json_object"}` when jsonMode. Reasoning and the answer share `max_tokens`. With thinking off, reasoning tokens should be 0 (UNVERIFIED on live calls).
+- **Streaming (SSE):** `data: {chat.completion.chunk}` lines; answer text in `choices[0].delta.content`; thinking in `choices[0].delta.reasoning_content` (streams first when reasoning is on; the app ignores it). Final chunk may have an empty `choices` when `stream_options.include_usage` is set. Ends with `data: [DONE]`. Live-stream check: UNVERIFIED.
+- **JSON mode:** `response_format` `json_object` is listed as supported on the Token Factory chat page. Support for this specific model could not be confirmed (the model page's feature markers did not survive extraction). Rubric JSON parsing has a fallback (extract the first `{...}` block, retry once). Model-level JSON mode: UNVERIFIED.
+- **Context and caching:** 1,048,576-token context, shared by prompt, reasoning and output. Prompt caching is automatic. Usage reports `usage.prompt_tokens_details.cached_tokens` (null on a miss). The page vendor-reports 95.7% of DeepSeek V4.1 Flash prompt tokens served from cache. The page does not document how to build a cache prefix; the `x-session-affinity` header (optional, per conversation) may help reuse cache. The app does not send it (no conversation id in `llm.ts`). Caching minimum and TTL: UNVERIFIED.
+- **Tool calling / structured output:** tool calling is supported on the model. Structured output not confirmed for this model (see JSON mode).
+- **Limits:** `n` must be 1. `max_tokens` cannot exceed the context window. Bodies over 32 MiB return 413. Images are not used by the app.
+- **Region:** the Token Factory page says the models are served from GPU clusters in India. Data-retention terms: not found.
+- **Unverified in this section:** live-call behavior (thinking off, streaming field names, JSON mode on this model), whether a Token Factory-only key exists, and all speed and TTFT numbers (vendor-reported only).
 
 ---
 ## 4. DeepSeek API
@@ -176,4 +205,4 @@ socket.on("message", (m) => {
 ---
 ## Architecture notes
 - Browser direct to Sarvam is possible via subprotocol auth (STT realtime + TTS) but exposes the key; prefer a thin server relay (Node `ws`) adding the header. Legacy STT has no documented browser auth.
-- Voice loop: mic PCM16 16k ~100 ms chunks -> STT realtime (`fast`, `language_code=auto`, `mode=codemix` or `transcribe`) -> on `transcript.final` -> DeepSeek `deepseek-flash` non-thinking stream -> sentence chunks -> Bulbul WS `linear16` 24k -> flush per sentence/utterance; on `vad.speech_start` during playback, close the TTS socket.
+- Voice loop: mic PCM16 16k ~100 ms chunks -> STT realtime (`fast`, `language_code=auto`, `mode=codemix` or `transcribe`) -> on `transcript.final` -> Token Factory `deepseekv4.1-flash-1017-interactive` (`reasoning_effort: "none"`) stream -> sentence chunks -> Bulbul WS `linear16` 24k -> flush per sentence/utterance; on `vad.speech_start` during playback, close the TTS socket.
