@@ -1,0 +1,12 @@
+// Cloudflare Workers (static assets only) for the Grill frontend.
+// The site is a static Next.js export (STATIC_EXPORT=1 -> ./out); the voice relay runs on Fly.io.
+// "name" must match the Worker project name in the Cloudflare dashboard.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "scaler",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}
