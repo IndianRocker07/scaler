@@ -13,3 +13,4 @@ fix-score
 Dockerfile
 docker-compose.yml
 fly.toml
+wrangler.jsonc

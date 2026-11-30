@@ -1,5 +1,5 @@
 # Relay only. Replace the app name with your own unique name (or run `fly launch --no-deploy --copy-config`).
-app = "grill-relay-CHANGEME"
+app = "grill-relay-rahul"
 primary_region = "sin" # Mumbai is not available on Fly.io
 
 [build]
