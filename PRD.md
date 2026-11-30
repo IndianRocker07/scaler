@@ -50,22 +50,22 @@ Status: Draft v1 · 2026-11-29
 - LLM: DeepSeek V4.1 Flash via Sarvam Token Factory (`deepseekv4.1-flash-1017-interactive`), thinking off (`reasoning_effort: "none"`), `max_tokens: 100`, streamed. Output protocol:
   1. First line: JSON header `{"hit_keywords":[],"flagged_keywords":[],"english_bridge":""}`
   2. Then examiner speech: 1–2 short, punchy clauses.
-- Header is parsed the moment its closing brace arrives → HUD updates before speech starts.
+- Header is parsed the moment its closing brace arrives → Insights and Checklist update before speech starts.
 - Speech clauses stream to Sarvam Bulbul TTS → audio chunks played gaplessly.
 - **Barge-in:** if the user starts speaking while TTS plays, TTS stops immediately (both modes). In Placement mode, if the user hedges ("umm", "basically", "I think", long pause > threshold) the examiner may interrupt.
 - VAD endpointing: Placement ~250 ms, Viva ~600 ms.
 - **AC:** p50 end-of-speech → first audio byte < 1.2 s on a decent connection; TTS cut-off on barge-in < 150 ms.
 
-### F4. Visual Examiner HUD (center)
-- Rubric keyword chips are always visible. When spoken (client-side alias match on partial transcripts, confirmed by LLM `hit_keywords`), the chip gets an animated **yellow highlighter stroke** (#FFE853), then settles to **verified cyan** (#4ECDC4).
-- Live transcript in the center with matched keywords highlighted inline.
-- `flagged_keywords` (misused / bluffed terms) flash **coral** (#FF6B6B).
-- **English bridge card**: when `english_bridge` is non-empty (vernacular explanation detected), show compact card: "You said: … → Say it like: *…*" with the canonical keywords bolded; prompts re-speak.
-- Current examiner line shown as caption.
-- Palette: `#000000` bg, `#FFFFFF` text, `#FFE853`, `#4ECDC4`, `#FF6B6B`. Style direction per design-selector choice.
+### F4. Three-panel examiner screen
+- **Checklist (left):** rubric checkpoints as an animated to-do. A checkpoint ticks off once half its keywords are hit, and the checkpoint the examiner is probing is marked.
+- **Conversation (center):** the only auto-scrolling area. It follows the newest line until the user scrolls up. Lines reveal word by word, canonical terms are highlighted inline, and lines that scroll off the top break into particles.
+- **Insights (right):** rubric keyword chips (not yet said, just said, verified, or flagged as misused), then a "Highlights & notes" feed.
+- **English bridge card:** when `english_bridge` is non-empty (vernacular explanation detected), the conversation shows a "Say it like this" card with the canonical English phrasing, and the examiner prompts the user to re-say it.
+- **Voice dock (bottom):** tick dial and mic button, end, timer. A glowing screen edge shows when the examiner or the student is speaking.
+- Visual system: `DESIGN.md` (soft glass and bento cards; lavender→pink in Viva, deep indigo night glass with hot-pink accent in Placement). The earlier black/yellow/cyan/coral palette is retired.
 
 ### F5. Voice dock (bottom)
-- Animated voice orb/waveform reacting to mic level (user) and TTS level (examiner), with distinct states: idle, listening, thinking, speaking, interrupted.
+- Tick dial around the mic button, reacting to mic level (user) and examiner output level, with distinct states: idle, listening, thinking, speaking, interrupted.
 - Mic button (start/stop session), end-session button, session timer.
 
 ### F6. Scorecard
@@ -74,11 +74,17 @@ Status: Draft v1 · 2026-11-29
 
 ### F7. Flash-Grill
 - 3-minute countdown. Rapid-fire prompts built only from missed/flagged keywords ("Define X in one line." / "Use X in a sentence about your project").
-- Each keyword hit → chip turns cyan; progress ring; ends with mini-scorecard.
+- Each keyword hit → chip turns verified; progress dial; ends with mini-scorecard.
 
 ### F8. Freemium gating
 - Plan flag `free|pro` (localStorage in v1, server-checked later).
 - Free: Viva mode, 3 sessions/day, basic scorecard. Pro: Placement mode, unlimited, Flash-Grill on both, history.
+
+### F9. Multilingual speech
+- **Listens in code-mixed speech:** Saaras runs with language auto-detect, so students can answer in English, Hinglish, Kanglish, Tanglish and similar mixes, with no language setting needed.
+- **Replies in the student's language:** the examiner coaches and explains in the detected language, or in one picked in the TopBar (default "Mirror my language"). Speech languages: English plus 10 Indian languages (Hindi, Kannada, Tamil, Telugu, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia), in native script.
+- **English where it matters:** canonical technical terms, the probing question (a full English sentence) and the English bridge stay English in every language.
+- **AC:** with "Mirror my language", a Hindi answer gets a Hindi reply in Hindi script followed by an English question. The language picker is locked during a session and applies from the next one.
 
 ## 5. Risks
 - Latency stack-up (ASR final + LLM TTFT + TTS first chunk) → mitigate with streaming everywhere, prefix caching, short outputs, clause-level TTS flushing.
@@ -88,6 +94,6 @@ Status: Draft v1 · 2026-11-29
 ## 6. Milestones
 1. Docs + API reference + design direction
 2. Server relay (Sarvam STT / LLM / TTS) + rubric ingest
-3. UI shell (switcher, HUD, dock) on chosen design
+3. UI shell (switcher, three panels, dock) on chosen design
 4. Session engine wiring, barge-in, scorecard, Flash-Grill
 5. Latency pass + polish

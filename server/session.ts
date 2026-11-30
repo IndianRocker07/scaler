@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
 import type { ClientMsg, ServerMsg } from "../shared/protocol";
+import { toSpeechLang } from "../shared/languages";
+import type { ReplyLang, SpeechLang } from "../shared/languages";
 import { TTS_SAMPLE_RATE } from "../shared/protocol";
 import { FILLERS, MODE_CONFIGS } from "../shared/rubric";
 import type { Mode, Rubric } from "../shared/rubric";
 import { config, log } from "./config";
 import type { ChatMessage } from "./llm";
-import { INTERRUPT_INSTRUCTION, OPENING_INSTRUCTION, buildSystemPrompt, flashGrillSystemPrompt } from "./prompts";
+import type { UiStateHeader } from "../shared/protocol";
+import { INTERRUPT_INSTRUCTION, OPENING_INSTRUCTION, buildSystemPrompt, flashGrillSystemPrompt, studentTurn, WRAP_UP_INSTRUCTION } from "./prompts";
 import { getRubricById } from "./rubric";
 import { SarvamStt } from "./sarvamStt";
 import { TtsPool } from "./sarvamTts";
@@ -23,6 +26,10 @@ const SESSION_START_NOTE = "[session start]";
 const MAX_HISTORY_MSGS = 16; // last 8 turns
 const INTERRUPT_GRACE_MS = 2500;
 const INTERRUPT_COOLDOWN_MS = 8000;
+const LLM_MAX_TOKENS_EN = 100;
+const LLM_MAX_TOKENS_INDIC = 180; // native-script Indic text costs more tokens per word
+const LANG_SWITCH_CONF = 0.85; // one confident, non-trivial utterance may switch language immediately
+const LANG_MIN_CONF = 0.5; // below this a detection is ignored entirely
 
 const SINGLE_FILLERS = new Set(FILLERS.filter((f) => !f.includes(" ")));
 const MULTI_FILLERS = FILLERS.filter((f) => f.includes(" "));
@@ -37,6 +44,7 @@ interface ActiveTurn {
   ttsStarted: boolean;
   graceUntil: number;
   ttftMs: number;
+  header: UiStateHeader | null;
 }
 
 export function analyzeHedging(text: string): { fillers: number; content: number } {
@@ -79,6 +87,13 @@ export class SessionController {
   private interruptedThisUtterance = false;
   private lastInterruptAt = 0;
   private hesitationTimer: NodeJS.Timeout | null = null;
+  private replyPref: ReplyLang = "auto";
+  /** Sticky detected student language (null until first confident detection). */
+  private detected: SpeechLang | null = null;
+  private pendingLang: SpeechLang | null = null;
+  private coveredKw = new Set<string>();
+  private wrapUpReady = false;
+  private wrapUpSent = false;
 
   constructor(private ws: WebSocket) {
     ws.on("message", (data, isBinary) => {
@@ -104,8 +119,8 @@ export class SessionController {
   private sendBin(b: Buffer): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(b, { binary: true });
   }
-  private fatal(message: string): void {
-    this.send({ type: "error", message, fatal: true });
+  private fatal(message: string, code?: string): void {
+    this.send({ type: "error", message, fatal: true, ...(code ? { code } : {}) });
     this.shutdown();
     try {
       this.ws.close(1011, "fatal");
@@ -143,11 +158,12 @@ export class SessionController {
 
   private start(m: Extract<ClientMsg, { type: "start" }>): void {
     if (this.state !== "idle") return this.send({ type: "error", message: "Session already started" });
-    if (!config.apiKey) return this.fatal("SARVAM_API_KEY is not set on the relay server. Add it to .env and restart.");
+    if (!config.apiKey) return this.fatal("SARVAM_API_KEY is not set on the server. Add it to .env (see .env.example) and restart.", "key_not_set");
     if (m.mode !== "viva" && m.mode !== "placement") return this.fatal(`Unknown mode: ${String(m.mode)}`);
     const rubric = getRubricById(m.rubricId);
     if (!rubric) return this.fatal(`Unknown rubricId "${m.rubricId}". Re-upload the document or use a demo rubric.`);
     this.mode = m.mode;
+    this.replyPref = !m.replyLang || m.replyLang === "auto" ? "auto" : (toSpeechLang(m.replyLang) ?? "auto");
     this.rubric = rubric;
     this.systemPrompt = buildSystemPrompt(rubric, m.mode);
 
@@ -157,7 +173,7 @@ export class SessionController {
       language: m.language,
     });
     stt.on("partial", (t: string) => this.onPartial(t));
-    stt.on("final", (t: string, s: number, e: number) => this.onFinal(t, s, e));
+    stt.on("final", (t: string, s: number, e: number, l?: string, c?: number) => this.onFinal(t, s, e, l, c));
     stt.on("speechStart", () => this.onSpeechStart());
     stt.on("speechEnd", () => this.send({ type: "vad", event: "speech_end" }));
     stt.on("error", (msg: string, fatal: boolean) => {
@@ -166,12 +182,12 @@ export class SessionController {
     });
     this.stt = stt;
     void stt.connect();
-    this.pool = new TtsPool(m.mode);
+    this.pool = new TtsPool(m.mode, this.replyLang());
 
     this.state = "listening";
     this.send({ type: "ready", sessionId: this.sessionId });
     log("session", this.sessionId.slice(0, 8), `start mode=${m.mode} rubric=${rubric.id}`);
-    this.startTurn({ kind: "opening", userText: "", llmUser: OPENING_INSTRUCTION, histUser: SESSION_START_NOTE });
+    this.startTurn({ kind: "opening", userText: "", llmText: "", extra: OPENING_INSTRUCTION, histUser: SESSION_START_NOTE });
   }
 
   private startFlash(keywords: string[]): void {
@@ -180,10 +196,11 @@ export class SessionController {
     if (!kws.length) return this.send({ type: "error", message: "flash_grill needs at least one keyword" });
     this.cancelTurn("barge_in", false);
     this.flash = true;
+    this.wrapUpReady = false;
     this.history = [];
     this.carryText = this.pendingFinal = "";
     this.systemPrompt = flashGrillSystemPrompt(kws, this.mode);
-    this.startTurn({ kind: "opening", userText: "", llmUser: FLASH_OPENING, histUser: SESSION_START_NOTE });
+    this.startTurn({ kind: "opening", userText: "", llmText: "", extra: FLASH_OPENING, histUser: SESSION_START_NOTE });
   }
 
   // ---------- STT events ----------
@@ -230,13 +247,43 @@ export class SessionController {
     this.startTurn({
       kind: "interrupt",
       userText: text,
-      llmUser: `${text}\n\n[${INTERRUPT_INSTRUCTION}]`,
+      llmText: text,
+      extra: INTERRUPT_INSTRUCTION,
       histUser: text,
     });
   }
 
-  private onFinal(text: string, startMs: number, endMs: number): void {
-    this.send({ type: "stt_final", text, startMs, endMs });
+  /** Language the examiner speaks this turn: explicit preference, else the student's sticky detected language, else English. */
+  private replyLang(): SpeechLang {
+    return this.replyPref !== "auto" ? this.replyPref : (this.detected ?? "en-IN");
+  }
+
+  /**
+   * Sticky language tracking. Short utterances mis-detect, so: ignore low confidence; the first detection
+   * is accepted (2+ words or confident); switching AWAY from the current language needs either one confident
+   * (>=0.85) utterance of 4+ words, or the same new language on two consecutive utterances.
+   */
+  private trackLanguage(text: string, raw?: string, conf?: number): void {
+    const cand = toSpeechLang(raw);
+    if (!cand || (conf !== undefined && conf < LANG_MIN_CONF)) return;
+    if (cand === this.detected) {
+      this.pendingLang = null;
+      return;
+    }
+    const words = text.trim().split(/\s+/).filter(Boolean).length;
+    const confident = conf !== undefined && conf >= LANG_SWITCH_CONF && words >= 4;
+    const accept = this.detected === null ? words >= 2 || confident : confident || this.pendingLang === cand;
+    if (accept) {
+      this.detected = cand;
+      this.pendingLang = null;
+      log("session", "student language ->", cand);
+      if (this.replyPref === "auto") this.pool?.prewarm(cand);
+    } else this.pendingLang = cand;
+  }
+
+  private onFinal(text: string, startMs: number, endMs: number, lang?: string, conf?: number): void {
+    this.send({ type: "stt_final", text, startMs, endMs, ...(lang ? { language: lang } : {}) });
+    if (text.trim()) this.trackLanguage(text, lang, conf);
     this.userSpeaking = false;
     this.lastPartial = "";
     if (this.hesitationTimer) clearTimeout(this.hesitationTimer);
@@ -253,11 +300,11 @@ export class SessionController {
       // Final during a turn: cancel and restart with merged text.
       const merged = a.kind === "user" ? `${a.userText} ${clean}` : clean;
       this.cancelTurn("barge_in", false);
-      return this.startTurn({ kind: "user", userText: merged, llmUser: merged, histUser: merged, t0 });
+      return this.startTurn({ kind: "user", userText: merged, llmText: merged, histUser: merged, t0 });
     }
     const full = (this.carryText + " " + clean).trim();
     this.carryText = "";
-    this.startTurn({ kind: "user", userText: full, llmUser: full, histUser: full, t0 });
+    this.startTurn({ kind: "user", userText: full, llmText: full, histUser: full, t0 });
   }
 
   // ---------- turns ----------
@@ -266,20 +313,46 @@ export class SessionController {
     if (this.history.length > MAX_HISTORY_MSGS) this.history = this.history.slice(-MAX_HISTORY_MSGS);
   }
 
-  private startTurn(o: { kind: Kind; userText: string; llmUser: string; histUser: string; t0?: number }): void {
+  /** Assistant history = header JSON line + speech, so the model keeps emitting the header. */
+  private rawAssistant(t: ActiveTurn): string {
+    const speech = t.speech.trim() || "...";
+    return t.header ? `${JSON.stringify(t.header)}
+${speech}` : speech;
+  }
+
+  /** Accumulate hit keywords; once every rubric checkpoint has a hit keyword, arm the one-shot wrap-up note. */
+  private trackCoverage(h: UiStateHeader): void {
+    const r = this.rubric;
+    if (!r || this.flash || this.wrapUpSent) return;
+    for (const hit of h.hit_keywords) {
+      const n = hit.trim().toLowerCase();
+      const kw = r.keywords.find((k) => k.canonical.toLowerCase() === n || k.aliases?.some((a) => a.toLowerCase() === n));
+      if (kw) this.coveredKw.add(kw.id);
+    }
+    if (r.checkpoints.length && r.checkpoints.every((c) => c.keywordIds.some((id) => this.coveredKw.has(id)))) this.wrapUpReady = true;
+  }
+
+  private startTurn(o: { kind: Kind; userText: string; llmText: string; extra?: string; histUser: string; t0?: number }): void {
     if (!this.pool || this.state === "ended") return;
     if (this.active) this.cancelTurn("barge_in", false);
     const t0 = o.t0 ?? Date.now();
+    const lang = this.replyLang();
+    let extra = o.extra;
+    if (o.kind === "user" && !this.flash && this.wrapUpReady && !this.wrapUpSent) {
+      this.wrapUpSent = true;
+      extra = extra ? `${extra} ${WRAP_UP_INSTRUCTION}` : WRAP_UP_INSTRUCTION;
+    }
     const turn: ActiveTurn = {
       id: `t${++this.seq}`,
       kind: o.kind,
       abort: new AbortController(),
-      tts: this.pool.acquire(),
+      tts: this.pool.acquire(lang),
       userText: o.userText,
       speech: "",
       ttsStarted: false,
       graceUntil: o.kind === "interrupt" ? Date.now() + INTERRUPT_GRACE_MS : 0,
       ttftMs: 0,
+      header: null,
     };
     this.active = turn;
     this.state = "thinking";
@@ -288,7 +361,7 @@ export class SessionController {
     const messages: ChatMessage[] = [
       { role: "system", content: this.systemPrompt },
       ...this.history,
-      { role: "user", content: o.llmUser },
+      { role: "user", content: studentTurn(o.llmText, lang, extra) },
     ];
     const live = () => this.active === turn;
 
@@ -297,8 +370,14 @@ export class SessionController {
       signal: turn.abort.signal,
       tts: turn.tts,
       t0,
+      maxTokens: lang === "en-IN" ? LLM_MAX_TOKENS_EN : LLM_MAX_TOKENS_INDIC,
       cb: {
-        onHeader: (h) => live() && this.send({ type: "ui_state", turnId: turn.id, ...h }),
+        onHeader: (h) => {
+          if (!live()) return;
+          turn.header = h;
+          this.trackCoverage(h);
+          this.send({ type: "ui_state", turnId: turn.id, ...h });
+        },
         onDelta: (text) => {
           if (!live()) return;
           turn.speech += text;
@@ -311,14 +390,14 @@ export class SessionController {
           if (!live()) return;
           turn.ttsStarted = true;
           this.state = "speaking";
-          this.send({ type: "tts_start", turnId: turn.id, sampleRate: TTS_SAMPLE_RATE });
+          this.send({ type: "tts_start", turnId: turn.id, sampleRate: TTS_SAMPLE_RATE, lang });
           this.send({ type: "metrics", turnId: turn.id, ttftMs: turn.ttftMs, firstAudioMs: ms });
         },
         onAudio: (buf) => live() && this.sendBin(buf),
         onEnd: () => {
           if (!live()) return;
           if (turn.ttsStarted) this.send({ type: "tts_end", turnId: turn.id });
-          this.pushHistory(o.histUser, turn.speech.trim() || "...");
+          this.pushHistory(o.histUser, this.rawAssistant(turn));
           this.finishTurn(turn);
         },
         onError: (message) => {
@@ -344,7 +423,7 @@ export class SessionController {
     if (this.pendingFinal) {
       const t = this.pendingFinal;
       this.pendingFinal = "";
-      this.startTurn({ kind: "user", userText: t, llmUser: t, histUser: t });
+      this.startTurn({ kind: "user", userText: t, llmText: t, histUser: t });
     }
   }
 
@@ -357,14 +436,14 @@ export class SessionController {
     a.tts.close(); // no cancel message on Bulbul: closing the socket is the cancel. Pool already warmed the next one.
     this.send({ type: "turn_cancel", turnId: a.id, reason });
     if (record) {
-      if (a.speech.trim()) this.pushHistory(a.userText || SESSION_START_NOTE, a.speech.trim() + " [interrupted]");
+      if (a.speech.trim()) this.pushHistory(a.userText || SESSION_START_NOTE, this.rawAssistant(a) + " [interrupted]");
       else if (a.kind === "user") this.carryText = a.userText;
     }
     if (this.state !== "ended") this.state = "listening";
     if (this.pendingFinal && reason === "error") {
       const t = this.pendingFinal;
       this.pendingFinal = "";
-      this.startTurn({ kind: "user", userText: t, llmUser: t, histUser: t });
+      this.startTurn({ kind: "user", userText: t, llmText: t, histUser: t });
     }
   }
 

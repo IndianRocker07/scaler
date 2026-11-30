@@ -1,6 +1,6 @@
 import { streamChat } from "./llm";
 import type { ChatMessage } from "./llm";
-import { ClauseChunker, HeaderParser } from "./headerParser";
+import { ClauseChunker, HeaderParser, QuoteStripper } from "./headerParser";
 import type { TtsSocket } from "./sarvamTts";
 import type { UiStateHeader } from "../shared/protocol";
 
@@ -38,6 +38,7 @@ export async function runTurn(p: {
   const { signal, tts, t0, cb } = p;
   const parser = new HeaderParser();
   const chunker = new ClauseChunker();
+  const quotes = new QuoteStripper();
   let speech = "";
   let sawToken = false;
   let firstAudio = false;
@@ -68,9 +69,11 @@ export async function runTurn(p: {
     for (const e of evs) {
       if (e.type === "header") cb.onHeader(e.header);
       else {
-        speech += e.text;
-        cb.onDelta(e.text);
-        for (const c of chunker.push(e.text)) tts.speak(c);
+        const clean = quotes.push(e.text);
+        if (!clean) continue;
+        speech += clean;
+        cb.onDelta(clean);
+        for (const c of chunker.push(clean)) tts.speak(c);
       }
     }
   };

@@ -30,25 +30,33 @@ A single, prominent segmented toggle at the top — modeled on the ChatGPT ↔ C
 1. **Ingest** — upload PDF / code / README / resume → server parses into a **deterministic JSON rubric**: canonical keywords, conceptual checkpoints, adversarial follow-up probes.
 2. **Pin** — rubric is pinned at the top of the LLM system prompt (byte-stable prefix → maximizes KV prefix caching).
 3. **Duplex voice** — mic audio streams to **Sarvam Saaras** (streaming ASR, code-switched Indic) → transcript → **DeepSeek V4.1 Flash via Sarvam Token Factory** (`deepseekv4.1-flash-1017-interactive`, non-thinking, `max_tokens: 100`) → streams a JSON UI-state header *first* (`hit_keywords`, `flagged_keywords`, `english_bridge`) then short examiner speech → **Sarvam Bulbul** streaming TTS back to the user.
-4. **HUD** — canonical keywords sit on screen; each gets an animated highlighter stroke the instant it's spoken. Vernacular explanations pop an **English keyword-bridge card** asking the user to re-say it canonically.
+4. **Insights** — canonical keywords light up as chips in the Insights panel and as inline highlights in the transcript the instant they're spoken; checkpoints tick off in the Checklist. Vernacular explanations add a **"Say it like this"** English bridge card asking the user to re-say it canonically.
 5. **Barge-in** — VAD detects hedging/pauses; examiner interrupts (Placement mode tighter than Viva).
 6. **Scorecard** — keyword hit rate, filler count, hesitation pauses, per-checkpoint coverage.
 7. **Flash-Grill** — 3-minute rapid-fire loop re-drilling every missed term.
 
 ## Screen layout (all modes)
+One screen, no page scroll. The layout is identical in Viva and Placement; only the theme changes.
 ```
-┌──────────────────────────────────────────────┐
-│  logo        [ Viva | Placement ⚡Pro ]   ⋯   │  ← top: mode switcher
-├──────────────────────────────────────────────┤
-│                                              │
-│      rubric keyword chips (highlight live)   │
-│      live transcript w/ inline highlights    │  ← center: HUD, transcript,
-│      english-bridge card / examiner line     │     bridge cards, scorecard
-│                                              │
-├──────────────────────────────────────────────┤
-│        ◉ voice orb / waveform   🎤  ⏹        │  ← bottom: voice dock
-└──────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│ Grill · Free      Viva | Placement (Pro)     LIVE · Language │
+├──────────────┬──────────────────────────────┬────────────────┤
+│ Checklist    │ Conversation                 │ Insights       │
+│ checkpoints  │ examiner & you lines         │ keyword chips  │
+│ tick off as  │ lyric reveal,                │ highlights &   │
+│ you cover    │ particles as lines           │ notes feed     │
+│ them         │ scroll off the top           │                │
+├──────────────┴──────────────────────────────┴────────────────┤
+│  tick dial + mic button   end / secondary   status           │
+└──────────────────────────────────────────────────────────────┘
 ```
+- **TopBar:** logo, plan badge, Viva | Placement mode switch, live status and the language picker.
+- **Checklist (left):** an animated to-do of the rubric's checkpoints. A checkpoint ticks off once half its keywords are hit, and a dot marks the checkpoint the examiner is probing.
+- **Conversation (center):** the only auto-scrolling area. It follows the newest line until you scroll up ("Jump to latest"). Lines reveal word by word, Apple-Music-style, and a line that rises past the top edge breaks into particles. Setup (upload), the scorecard and Flash-Grill take over this cell.
+- **Insights (right):** keyword chips (not yet said, just said, verified, flagged as misused), then a "Highlights & notes" feed. During Flash-Grill and the scorecard it shows the targets or the terms to revise instead.
+- **Voice dock (bottom):** tick dial and mic button, with end and status.
+- **Siri-style glow:** a glowing screen edge while the examiner or you are speaking.
+- **Below 960px:** the Checklist and Insights panels become drawers, opened from chips under the TopBar.
 
 ## Stack (decided)
 | Concern | Choice |
@@ -56,12 +64,17 @@ A single, prominent segmented toggle at the top — modeled on the ChatGPT ↔ C
 | Speech-to-text | Sarvam AI **Saaras** streaming (WebSocket) |
 | Text-to-speech | Sarvam AI **Bulbul** streaming (WebSocket) |
 | LLM | **DeepSeek V4.1 Flash via Sarvam Token Factory** (`deepseekv4.1-flash-1017-interactive`, thinking off), streamed; same `SARVAM_API_KEY` |
-| Web app | Next.js (App Router) + TypeScript + Tailwind |
+| Web app | Next.js (App Router) + TypeScript + plain CSS (CSS Modules and global tokens) |
 | Realtime relay | Node WebSocket server (proxies Sarvam STT/LLM/TTS, keeps the API key server-side) |
-| VAD | Client-side (Silero/WebRTC VAD in browser) + Sarvam VAD signals |
+| VAD | Client-side energy VAD (adaptive noise floor, hangover) + Sarvam speech start/end events |
 
 ## Visual identity
-Stark, high-contrast examiner HUD: `#000000` bg, `#FFFFFF` text, `#FFE853` highlighter yellow, `#4ECDC4` verified cyan, `#FF6B6B` alert coral. Exact style direction chosen via the design-selector before UI build.
+Soft, minimal, premium: frosted-glass bento cards on a slowly drifting lavender/pink/peach mesh, soft neumorphic pills and circles for controls, dot-matrix numerals, and spring motion throughout. Viva is light lavender glass; Placement switches to deep indigo night glass with a hot-pink accent, re-theming the same tokens. The earlier Y2K/pixel look is retired. Full UI contract: [DESIGN.md](DESIGN.md).
+
+## Multilingual
+- **Listens in any mix.** Saaras v4 runs with language auto-detect, so students can answer in English, Hinglish, Kanglish, Tanglish or other code-mixed speech. The detected language is sticky, so one stray utterance does not flip it.
+- **Speaks in the student's language.** Coaching and explanations are voiced in the detected language (the default, "Mirror my language") or one picked in the TopBar. The examiner speaks 11 languages (English plus 10 Indian languages) in native script. The picker locks during a session and applies from the next one.
+- **Stays English where it matters.** Canonical technical terms, the question (a full English sentence) and the English bridge stay English in every language.
 
 ## Success metrics
 - Viva → Placement conversion rate (the whole point of the free tier).

@@ -1,0 +1,390 @@
+/* VoiceControl — bottom dock: tick dial + big neumorphic mic + flanking round buttons. */
+
+.dock {
+  --vc-mic: 66px;
+  --vc-neu: 46px;
+  position: relative;
+  height: 100%;
+  min-height: 136px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 4px 22px 6px;
+  border-radius: var(--r-xl, 28px);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-float);
+  color: var(--ink, #1c1930);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ---------------- side clusters ---------------- */
+.side {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.sideRight {
+  justify-content: flex-end;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3, rgba(28, 25, 48, 0.38));
+  white-space: nowrap;
+}
+
+.recDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tick, #ff3b30);
+  animation: rec 1.6s var(--ease-in-out, cubic-bezier(0.65, 0, 0.35, 1)) infinite;
+}
+@keyframes rec {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.timeBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.timer {
+  display: block;
+  line-height: 1;
+}
+.timerDigits {
+  font-family: var(--font-dot, var(--font-mono, ui-monospace, monospace));
+  font-size: 38px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink, #1c1930);
+}
+.dock[data-phase="setup"] .timerDigits {
+  color: var(--ink-3, rgba(28, 25, 48, 0.38));
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.statNum {
+  font-family: var(--font-dot, var(--font-mono, ui-monospace, monospace));
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.statOf {
+  font-size: 15px;
+  color: var(--ink-3, rgba(28, 25, 48, 0.38));
+}
+
+/* ---------------- center ---------------- */
+.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+/* round neumorphic flank buttons (× and secondary) */
+.neu {
+  flex: none;
+  width: var(--vc-neu);
+  height: var(--vc-neu);
+  margin-bottom: calc(38px - var(--vc-neu) / 2); /* vertically centred on the mic */
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--icon-btn);
+  color: var(--on-color);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), var(--shadow-neu);
+  cursor: pointer;
+  transition: box-shadow var(--dur-2, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--dur-2, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity var(--dur-2, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  -webkit-tap-highlight-color: transparent;
+}
+.neu:active:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), var(--shadow-neu-press);
+}
+.neu:disabled {
+  cursor: default;
+  opacity: 0.42;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  background: var(--icon-btn);
+}
+.neu:focus-visible,
+.mic:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), var(--focus-ring);
+}
+
+.miniSpin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-top-color: currentColor;
+  animation: spin 0.8s linear infinite;
+}
+
+/* ---------------- dial ---------------- */
+.dial {
+  --lvl: 0;
+  --dial-on: var(--ink-2);
+  position: relative;
+  flex: none;
+  width: 240px;
+  height: 108px;
+}
+.dial[data-tone="user"] { --dial-on: var(--ink); }
+.dial[data-tone="examiner"] { --dial-on: var(--ink-2); }
+.dial[data-tone="think"] { --dial-on: var(--ink-2); }
+:global(html[data-mode="placement"]) .dial[data-tone="user"] { --dial-on: var(--mint); }
+.dial[data-tone="cut"] { --dial-on: var(--tick, #ff3b30); }
+
+.dialSvg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.tick {
+  stroke: var(--ink-3, rgba(28, 25, 48, 0.38));
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.22;
+  transition: stroke var(--dur-2, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.tickOn {
+  stroke: var(--dial-on);
+}
+.indicator {
+  stroke: var(--tick, #ff3b30);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+/* halo removed in flat palette */
+.halo {
+  display: none;
+}
+
+/* ---------------- mic ---------------- */
+.mic {
+  position: absolute;
+  left: calc(50% - var(--vc-mic) / 2);
+  top: calc(70px - var(--vc-mic) / 2);
+  width: var(--vc-mic);
+  height: var(--vc-mic);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--icon-btn);
+  color: var(--on-color);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), var(--shadow-neu);
+  cursor: pointer;
+  overflow: hidden;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--dur-2, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color var(--dur-2, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow var(--dur-2, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.mic[data-actionable="false"] {
+  cursor: default;
+}
+.mic:active[data-actionable="true"] {
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), var(--shadow-neu-press);
+}
+/* flat ring while live */
+.mic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: var(--on-color);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0;
+  transition: opacity var(--dur-3, 420ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  pointer-events: none;
+}
+.dock[data-voice="listening"] .mic::after,
+.dock[data-voice="speaking"] .mic::after,
+.dock[data-voice="thinking"] .mic::after {
+  opacity: 1;
+}
+
+.dock[data-voice="listening"] .mic,
+.dock[data-voice="speaking"] .mic,
+.dock[data-voice="thinking"] .mic {
+  background: var(--mint);
+  color: var(--on-color);
+}
+.dock[data-voice="interrupted"] .mic { color: var(--tick); }
+
+.micIcon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  grid-area: 1 / 1;
+}
+
+/* thinking shimmer: a slow light sweep rotating over the button face */
+.micShimmer {
+  position: absolute;
+  inset: -30%;
+  z-index: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.5);
+  opacity: 0;
+  transition: opacity var(--dur-3, 420ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  animation: none;
+  pointer-events: none;
+}
+@keyframes thinkPulse { 0%, 100% { transform: scale(0.55); opacity: 0.1; } 50% { transform: scale(0.8); opacity: 0.45; } }
+.dock[data-voice="thinking"] .micShimmer {
+  animation: thinkPulse 1.6s ease-in-out infinite;
+}
+
+/* listening icon: capsule fill follows --lvl */
+.micFill {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scaleY(calc(0.08 + var(--lvl) * 0.92));
+  opacity: 0.85;
+}
+.orbit {
+  transform-origin: 12px 12px;
+  animation: spin 1.4s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
+}
+.spin {
+  transform-origin: 12px 12px;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* small red count badge (keywords hit / targets cleared) */
+.badge {
+  position: absolute;
+  left: calc(50% + var(--vc-mic) * 0.28);
+  top: calc(70px - var(--vc-mic) / 2 - 6px);
+  z-index: 2;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-pill, 999px);
+  background: var(--tick, #ff3b30);
+  color: #fff;
+  font-family: var(--font-dot, var(--font-mono, ui-monospace, monospace));
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--surface-strong);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* ---------------- status ---------------- */
+.status {
+  position: relative;
+  height: 18px;
+  width: 100%;
+  min-width: 260px;
+  margin-top: 0;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+}
+.statusText {
+  grid-area: 1 / 1;
+  font-size: 12.5px;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  color: var(--ink-2, rgba(28, 25, 48, 0.62));
+  white-space: nowrap;
+}
+
+/* ---------------- responsive ---------------- */
+@media (max-width: 960px) {
+  .dock {
+    padding: 6px 14px 8px;
+  }
+  .sideRight .stat:first-child {
+    display: none;
+  }
+  .timerDigits {
+    font-size: 30px;
+  }
+}
+@media (max-width: 640px) {
+  .dock {
+    grid-template-columns: auto;
+    justify-content: center;
+    padding: 4px 8px 6px;
+  }
+  .side {
+    display: none;
+  }
+  .status {
+    min-width: 0;
+  }
+}
+@media (max-width: 360px) {
+  .dock {
+    --vc-neu: 40px;
+    padding-inline: 4px;
+  }
+  .row {
+    gap: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recDot,
+  .orbit,
+  .micShimmer,
+  .miniSpin {
+    animation: none;
+  }
+  .spin {
+    animation-duration: 2.4s;
+  }
+  .halo {
+    transform: none;
+  }
+}

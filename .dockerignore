@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+.git
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+.design
+docs
+fix-score
+Dockerfile
+docker-compose.yml
+fly.toml

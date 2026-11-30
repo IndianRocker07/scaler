@@ -15,6 +15,7 @@ export interface LlmCall {
   aborted: boolean;
   completed: boolean;
   userMsg: string;
+  msgs: { role: string; content: string }[];
 }
 
 export interface MockStats {
@@ -22,6 +23,7 @@ export interface MockStats {
   sttAudioBytes: number;
   ttsConnections: number;
   ttsConfigs: number;
+  ttsLangs: string[];
   ttsFlushes: number;
   ttsAudioFrames: number;
   llmCalls: LlmCall[];
@@ -49,6 +51,7 @@ export async function startMock(port: number): Promise<{ stats: MockStats; close
     sttAudioBytes: 0,
     ttsConnections: 0,
     ttsConfigs: 0,
+    ttsLangs: [],
     ttsFlushes: 0,
     ttsAudioFrames: 0,
     llmCalls: [],
@@ -78,7 +81,7 @@ export async function startMock(port: number): Promise<{ stats: MockStats; close
       return void res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }] }));
     }
     const msgs: any[] = body.messages ?? [];
-    const call: LlmCall = { tReq: Date.now(), tFirstChunk: 0, tFirstAudio: 0, aborted: false, completed: false, userMsg: String(msgs[msgs.length - 1]?.content ?? "") };
+    const call: LlmCall = { tReq: Date.now(), tFirstChunk: 0, tFirstAudio: 0, aborted: false, completed: false, userMsg: String(msgs[msgs.length - 1]?.content ?? ""), msgs };
     stats.llmCalls.push(call);
     res.on("close", () => {
       if (!call.completed) call.aborted = true;
@@ -88,7 +91,7 @@ export async function startMock(port: number): Promise<{ stats: MockStats; close
       '{"hit_keywords":["foreign',
       ' key"],"flagged_keywords":[],',
       '"english_bridge":"A foreign key links tables."}',
-      "\nGood start, ",
+      "\nGood \"start\", don't worry. ",
       "but be precise. ",
       "Which table does ",
       "a foreign key point to, ",
@@ -152,7 +155,7 @@ export async function startMock(port: number): Promise<{ stats: MockStats; close
       send({ event: "transcript.partial", text: "matlab foreign key basically" });
       await sleep(100);
       send({ event: "vad.speech_end" });
-      send({ event: "transcript.final", text: "matlab foreign key basically ek table ko doosre se link karta hai", start_s: 0.3, end_s: 1.1 });
+      send({ event: "transcript.final", text: "matlab foreign key basically ek table ko doosre se link karta hai", start_s: 0.3, end_s: 1.1, language: "hi-IN", language_confidence: 0.96 });
     });
   });
 
@@ -174,6 +177,7 @@ export async function startMock(port: number): Promise<{ stats: MockStats; close
       if (m.type === "config") {
         configured = true;
         stats.ttsConfigs++;
+        stats.ttsLangs.push(String(m.data?.language_code ?? ""));
         return;
       }
       if (!configured) return void ws.send(JSON.stringify({ type: "error", data: { code: 400, message: "config required first" } }));

@@ -208,3 +208,45 @@ export class ClauseChunker {
     return -1;
   }
 }
+
+const isWordCh = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
+
+/**
+ * Streaming quote stripper for speech text: drops all double quotes and any single-quote/apostrophe
+ * mark that is not between two letters/digits (so contractions like "don't" survive).
+ */
+export class QuoteStripper {
+  private prev = "";
+  private held = "";
+
+  push(text: string): string {
+    const s = this.held + text;
+    this.held = "";
+    let out = "";
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '"' || c === "“" || c === "”" || c === "„") {
+        this.prev = c;
+        continue;
+      }
+      if (c === "'" || c === "‘" || c === "’") {
+        if (i === s.length - 1) {
+          this.held = c; // need the next char to decide
+          return out;
+        }
+        if (isWordCh(this.prev) && isWordCh(s[i + 1])) out += c;
+        this.prev = c;
+        continue;
+      }
+      out += c;
+      this.prev = c;
+    }
+    return out;
+  }
+
+  /** End of stream: a held trailing mark is not inside a word, so it is dropped. */
+  flush(): string {
+    this.held = "";
+    return "";
+  }
+}

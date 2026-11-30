@@ -1,0 +1,72 @@
+# Simulates a hackathon judge: clone the repo (no .env, no secrets) and run it with Docker.
+name: Docker smoke test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      # The app must start with no .env file present.
+      - name: Assert no .env file
+        run: test ! -f .env
+
+      - name: Build and start stack
+        run: docker compose up --build -d
+
+      # Relay: up to ~120s (60 x 2s). Print its JSON for the log.
+      - name: Wait for relay /health
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8787/health -o /tmp/health.json; then
+              echo "relay is up:"
+              cat /tmp/health.json
+              echo
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "relay did not become healthy within 120s"
+          exit 1
+
+      # Web: up to ~180s (90 x 2s).
+      - name: Wait for web on :3000
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:3000 -o /dev/null; then
+              echo "web is up"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "web did not respond within 180s"
+          exit 1
+
+      # Make sure this is the real app, not a default server page.
+      - name: Verify app content and health JSON
+        run: |
+          # "Grill" comes from the <title> in src/app/layout.tsx (server-rendered).
+          curl -fsS http://localhost:3000 -o /tmp/index.html
+          grep -q "Grill" /tmp/index.html || { echo "Grill title not found in HTML"; exit 1; }
+          # Health JSON must report ok: true.
+          jq -e '.ok == true' /tmp/health.json
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --no-color
+
+      # Always clean up, including volumes.
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

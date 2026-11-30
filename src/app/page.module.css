@@ -1,0 +1,173 @@
+/* 100dvh bento shell — nothing here scrolls; cells clip, components scroll internally if they must. */
+.shell {
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr) 138px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "top" "main" "dock";
+  gap: var(--gutter);
+  padding:
+    max(var(--gutter), env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(var(--gutter), env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  overflow: hidden;
+}
+
+.shell > header {
+  grid-area: top;
+}
+.chips {
+  grid-area: chips;
+}
+.bento {
+  grid-area: main;
+  position: relative;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 320px;
+  gap: var(--gutter);
+}
+
+.cell {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+.center {
+  position: relative;
+}
+.stage {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dock {
+  grid-area: dock;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* panel toggle chips: only under 960px */
+.chips {
+  display: none;
+}
+@keyframes scrimIn {
+  from {
+    opacity: 0;
+  }
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px 0 11px;
+  border-radius: var(--r-pill);
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--on-color);
+  background: var(--icon-btn);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-neu);
+}
+.chip[aria-expanded="true"] {
+  background: var(--mint);
+  color: var(--on-color);
+  box-shadow: var(--shadow-neu-press);
+}
+.scrim {
+  display: none;
+}
+
+/* medium: slimmer side columns */
+@media (max-width: 1200px) {
+  .bento {
+    grid-template-columns: 240px minmax(0, 1fr) 280px;
+  }
+}
+
+/* narrow: side panels become spring drawers behind toggle chips */
+@media (max-width: 959.98px) {
+  .shell {
+    --gutter: 10px;
+    grid-template-rows: var(--topbar-h) 32px minmax(0, 1fr) 138px;
+    grid-template-areas: "top" "chips" "main" "dock";
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+  .chips {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+  }
+  .bento {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .left,
+  .right {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: var(--z-drawer);
+    width: min(320px, 86vw);
+    transition:
+      transform 520ms var(--ease-spring),
+      opacity var(--dur-2) var(--ease-out),
+      visibility 0s linear 520ms;
+    visibility: hidden;
+    opacity: 0;
+  }
+  .left {
+    left: 0;
+    transform: translateX(-108%);
+  }
+  .right {
+    right: 0;
+    transform: translateX(108%);
+  }
+  .left[data-open="1"],
+  .right[data-open="1"] {
+    transform: none;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      transform 520ms var(--ease-spring),
+      opacity var(--dur-2) var(--ease-out),
+      visibility 0s;
+  }
+  .scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: calc(var(--z-drawer) - 1);
+    border-radius: var(--r-xl);
+    background: var(--scrim);
+    animation: scrimIn var(--dur-2) var(--ease-out);
+  }
+}
+
+@media (max-height: 640px) {
+  .shell {
+    --gutter: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .left,
+  .right,
+  .left[data-open="1"],
+  .right[data-open="1"] {
+    transition:
+      opacity var(--dur-2) var(--ease-out),
+      visibility 0s;
+  }
+}

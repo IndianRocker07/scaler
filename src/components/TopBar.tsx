@@ -1,56 +1,61 @@
 "use client";
-import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { useApp } from "@/lib/store";
 import { ModeSwitcher } from "./ModeSwitcher";
-import { Sticker } from "./Sticker";
+import { LanguagePicker } from "./LanguagePicker";
+import styles from "./TopBar.module.css";
 
-function Clock() {
-  const [t, setT] = useState("");
-  useEffect(() => {
-    const tick = () => setT(new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false }));
-    tick();
-    const id = setInterval(tick, 10000);
-    return () => clearInterval(id);
-  }, []);
+function Mark() {
   return (
-    <span className="f-mono hide-sm" style={{ fontSize: 22 }} aria-label="Clock">
-      {t || "--:--"}
+    <span className={styles.mark}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logo-mark.png" alt="Grill" width={36} height={36} draggable={false} />
     </span>
+  );
+}
+
+/** Live status pill. The running clock itself lives in VoiceControl (dock); this is just the "on air" cue. */
+function LiveStatus() {
+  const phase = useApp((s) => s.phase);
+  const on = phase === "live" || phase === "connecting" || phase === "flash";
+  const label = phase === "connecting" ? "Connecting" : phase === "flash" ? "Flash" : "Live";
+
+  return (
+    <AnimatePresence>
+      {on && (
+        <motion.div
+          className={styles.timer}
+          initial={{ opacity: 0, scale: 0.8, filter: "blur(6px)" }}
+          animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+          exit={{ opacity: 0, scale: 0.85, filter: "blur(6px)" }}
+          transition={{ type: "spring", stiffness: 420, damping: 28 }}
+          role="status"
+        >
+          <span className={styles.liveDot} data-connecting={phase === "connecting" ? 1 : 0} />
+          <span className={styles.liveText}>{label}</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
 export function TopBar() {
   const plan = useApp((s) => s.plan);
-  const phase = useApp((s) => s.phase);
-  const lat = useApp((s) => s.metrics.lastFirstAudioMs);
-  const live = phase === "live" || phase === "connecting";
-
   return (
-    <header className="menubar">
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <span className="f-display logo" style={{ fontSize: 15, fontWeight: 700, letterSpacing: "0.04em" }}>
-          GRILL<span style={{ color: "var(--ds-pink)" }}>.</span>SYS
+    <header className={`${styles.bar} glass`}>
+      <div className={styles.left}>
+        <Mark />
+        <span className={styles.word}>Grill</span>
+        <span className={styles.plan} data-plan={plan}>
+          {plan === "pro" ? "Pro" : "Free"}
         </span>
-        {live && <Sticker rotate={-4} className="hide-sm">LIVE</Sticker>}
       </div>
-      <ModeSwitcher />
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 12 }}>
-        <span
-          className="f-display"
-          style={{
-            fontSize: 10,
-            padding: "3px 8px",
-            border: "2px solid var(--ds-border)",
-            background: plan === "pro" ? "var(--hl-yellow)" : "var(--ds-surface)",
-            color: plan === "pro" ? "var(--ink)" : "var(--ds-fg)",
-          }}
-        >
-          {plan === "pro" ? "PRO" : "FREE"}
-        </span>
-        <span className="f-mono hide-sm" style={{ fontSize: 20 }} aria-label="Last response latency" title="Time from end of your speech to first examiner audio">
-          {lat != null ? `${Math.round(lat)}ms` : "-- ms"}
-        </span>
-        <Clock />
+      <div className={styles.center}>
+        <ModeSwitcher />
+      </div>
+      <div className={styles.right}>
+        <LiveStatus />
+        <LanguagePicker />
       </div>
     </header>
   );
