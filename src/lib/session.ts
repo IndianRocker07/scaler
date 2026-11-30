@@ -1,7 +1,8 @@
 "use client";
 import type { ServerMsg } from "@shared/protocol";
+import { toSpeechLang } from "@shared/languages";
 import type { Mode, Rubric } from "@shared/rubric";
-import { useApp, emptyMetrics, type TranscriptSegment } from "./store";
+import { useApp, emptyMetrics, type Note, type TranscriptSegment } from "./store";
 import { startMic, type MicHandle } from "./audio/mic";
 import { PcmPlayer } from "./audio/player";
 import { Vad } from "./audio/vad";
@@ -122,6 +123,7 @@ function onServerMsg(m: ServerMsg) {
       const ids = rubric ? matchKeywords(text, rubric) : [];
       ids.forEach((id) => markHit(id));
       lastUserFinal = text;
+      { const dl = toSpeechLang(m.language); if (dl) useApp.setState({ detectedLang: dl }); }
       const seg: TranscriptSegment = { id: nid("u"), speaker: "user", text, final: true, keywordIds: ids, at: Date.now() };
       const f = mergeFillers(s.metrics, text);
       useApp.setState({
@@ -133,7 +135,18 @@ function onServerMsg(m: ServerMsg) {
       break;
     }
     case "ui_state": {
+      const newNotes: Note[] = [];
       if (rubric) {
+        const kwName = (id: string) => rubric.keywords.find((k) => k.id === id)?.canonical ?? id;
+        for (const c of m.hit_keywords ?? []) {
+          const id = canonicalToId(rubric, c);
+          if (id && !st().notes.some((n) => n.kind === "hit" && n.keywordIds[0] === id))
+            newNotes.push({ id: nid("n"), kind: "hit", text: kwName(id), keywordIds: [id], at: Date.now() });
+        }
+        for (const c of m.flagged_keywords ?? []) {
+          const id = canonicalToId(rubric, c);
+          if (id) newNotes.push({ id: nid("n"), kind: "flag", text: kwName(id), keywordIds: [id], at: Date.now() });
+        }
         for (const c of m.hit_keywords ?? []) {
           const id = canonicalToId(rubric, c);
           if (!id) continue;
@@ -154,11 +167,16 @@ function onServerMsg(m: ServerMsg) {
       if (br) {
         const kws = rubric ? matchKeywords(br, rubric).map((id) => rubric.keywords.find((k) => k.id === id)!.canonical) : [];
         const cur = st();
+        newNotes.push({
+          id: nid("n"), kind: "bridge", text: br, said: lastUserFinal,
+          keywordIds: rubric ? matchKeywords(br, rubric) : [], at: Date.now(),
+        });
         useApp.setState({
           bridge: { id: nid("b"), said: lastUserFinal, sayItLike: br, keywords: kws, at: Date.now() },
           metrics: { ...cur.metrics, bridgesShown: cur.metrics.bridgesShown + 1 },
         });
       }
+      if (newNotes.length) useApp.setState((x) => ({ notes: [...x.notes, ...newNotes].slice(-60) }));
       break;
     }
     case "turn_start": {
@@ -182,6 +200,7 @@ function onServerMsg(m: ServerMsg) {
     }
     case "tts_start": {
       player?.beginTurn(m.turnId, m.sampleRate);
+      { const sl = toSpeechLang(m.lang); if (sl) useApp.setState({ speakingLang: sl }); }
       vad?.resetAnswer();
       ttsEnded = false;
       if (interruptTimer) { clearTimeout(interruptTimer); interruptTimer = null; }
@@ -261,7 +280,7 @@ async function connect(mode: Mode, rubricId: string) {
       }
     },
   });
-  ws.send({ type: "start", mode, rubricId });
+  ws.send({ type: "start", mode, rubricId, replyLang: st().replyLang });
   lastTick = 0;
   raf = requestAnimationFrame(tick);
 }

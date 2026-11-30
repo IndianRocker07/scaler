@@ -1,0 +1,129 @@
+.bar {
+  position: relative;
+  z-index: 20; /* above bento cells so the language popover overlaps them */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  height: var(--topbar-h);
+  padding: 0 10px 0 12px;
+}
+.bar:global(.glass) {
+  border-radius: var(--r-pill);
+}
+
+.left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--mint);
+  color: var(--on-color);
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.12);
+  transition: transform var(--dur-3) var(--ease-spring);
+}
+.left:hover .mark {
+  transform: rotate(-8deg) scale(1.06);
+}
+.word {
+  font-size: 19px;
+  font-weight: 680;
+  letter-spacing: -0.035em;
+}
+.plan {
+  height: 20px;
+  padding: 0 8px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  font-size: 10.5px;
+  font-weight: 640;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  background: var(--surface-sunken);
+  border: 1px solid var(--hairline);
+}
+.plan[data-plan="pro"] {
+  color: var(--on-color);
+  border-color: transparent;
+  background: var(--peri);
+}
+
+.center {
+  display: flex;
+  justify-content: center;
+}
+
+.right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px 0 11px;
+  border-radius: var(--r-pill);
+  background: var(--pink);
+  box-shadow: none;
+}
+.liveText {
+  font-size: 12px;
+  font-weight: 640;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--on-color);
+}
+.liveDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tick);
+  animation: live 1.6s var(--ease-in-out) infinite;
+}
+.liveDot[data-connecting="1"] {
+  background: var(--on-color);
+  animation-duration: 0.8s;
+}
+@keyframes live {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (max-width: 760px) {
+  .bar {
+    grid-template-columns: auto 1fr auto;
+  }
+  .word,
+  .plan {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .timer {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .liveDot {
+    animation: none;
+  }
+}

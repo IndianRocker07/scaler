@@ -9,7 +9,7 @@ Browser (Next.js, :3000)                      Relay server (Node, :8787)
 ┌──────────────────────────┐   WS /session   ┌──────────────────────────────┐
 │ Mic → AudioWorklet 16k   │ ──PCM16 bin───▶ │ SessionController            │
 │ VAD (client, barge-in)   │ ──JSON ctrl───▶ │  ├─ SarvamSTT (WS, Saaras)   │──▶ Sarvam
-│ HUD / Transcript / Cards │ ◀──JSON evts─── │  ├─ TurnEngine → SarvamLLM   │──▶ Sarvam
+│ Checklist/Conv/Insights  │ ◀──JSON evts─── │  ├─ TurnEngine → SarvamLLM   │──▶ Sarvam
 │ Player (gapless PCM)     │ ◀──TTS bin───── │  │    └─ HeaderParser        │
 │ Scorecard / Flash-Grill  │                 │  └─ SarvamTTS (WS, Bulbul)   │──▶ Sarvam
 └──────────────────────────┘   HTTP /api/*   │ RubricService (PDF→text→LLM) │
@@ -20,12 +20,12 @@ Browser (Next.js, :3000)                      Relay server (Node, :8787)
 
 ## 2. Repo layout
 ```
-/shared/            protocol.ts, rubric.ts          (types only, imported by both)
+/shared/            protocol.ts, rubric.ts, languages.ts   (types only, imported by both)
 /server/            Node relay (tsx in dev)
   index.ts          http + ws bootstrap, routes
   config.ts         env, mode configs
   sarvamStt.ts      streaming ASR client
-  sarvamTts.ts      streaming TTS client
+  sarvamTts.ts      streaming TTS client (TtsSocket, per-language TtsPool)
   llm.ts            Sarvam Token Factory (DeepSeek) chat client (fetch + SSE parser)
   headerParser.ts   streaming JSON-header splitter
   prompts.ts        system prompts (rubric pinned first)
@@ -34,15 +34,21 @@ Browser (Next.js, :3000)                      Relay server (Node, :8787)
   rubric.ts         ingest → deterministic rubric, content-hash cache
   demoRubrics.ts    built-in viva + placement demo rubrics
 /src/               Next.js App Router frontend
-  app/page.tsx, app/layout.tsx, app/globals.css
-  components/       ModeSwitcher, TopBar, KeywordHUD, Transcript, BridgeCard,
-                    ExaminerCaption, VoiceDock, VoiceOrb, UploadPanel,
-                    Scorecard, FlashGrill, UpgradeSheet
-  lib/audio/        mic.ts, pcm-worklet.js (public/), player.ts, vad.ts
+  app/page.tsx, app/layout.tsx, app/globals.css, app/page.module.css
+  components/       TopBar, ModeSwitcher, LanguagePicker,
+                    ChecklistPanel, ConversationPanel (+ conversation/: RevealText,
+                    reveal.ts, dust.ts, rows.ts, useFollowScroll.ts), InsightsPanel,
+                    KeywordChip, VoiceControl, SiriGlow, UploadPanel, Scorecard,
+                    FlashGrill, UpgradeSheet, ErrorToast, Button
+  components/ui/    Icon, RevealText, TickDial, CountUp, useNow
+  lib/audio/        mic.ts, player.ts, vad.ts (worklet: public/pcm-worklet.js)
   lib/ws.ts         typed session socket
+  lib/api.ts        HTTP helpers (rubric upload, demo rubric)
+  lib/session.ts    client session controller (server events to store, audio)
   lib/store.ts      zustand session store
   lib/keywords.ts   alias/fuzzy matcher
-  lib/metrics.ts    fillers, pauses, hit-rate
+  lib/checklist.ts  checkpoint status and examiner-probe inference
+  lib/metrics.ts    fillers, pauses, hit-rate, checkpoint coverage
 ```
 `npm run dev` runs Next + relay concurrently.
 
@@ -59,7 +65,8 @@ Browser (Next.js, :3000)                      Relay server (Node, :8787)
 ## 4. WebSocket protocol (`shared/protocol.ts`)
 Client → server (JSON):
 ```ts
-{ type: "start", mode: "viva"|"placement", rubricId: string, language?: string }
+{ type: "start", mode: "viva"|"placement", rubricId: string, language?: string, replyLang?: "auto"|SpeechLang }
+// language: STT hint ("auto" default). replyLang: examiner's reply language; "auto" mirrors the student (§6b).
 { type: "barge_in" }                 // client VAD saw user speech during playback
 { type: "flash_grill", keywords: string[] } // start re-drill loop
 { type: "end" }
@@ -70,15 +77,15 @@ Server → client (JSON):
 ```ts
 { type: "ready", sessionId }
 { type: "stt_partial", text }
-{ type: "stt_final", text, startMs, endMs }
+{ type: "stt_final", text, startMs, endMs, language? }   // language: STT-detected code for this utterance, e.g. "hi-IN"
 { type: "vad", event: "speech_start" | "speech_end" }
 { type: "turn_start", turnId }
 { type: "ui_state", turnId, hit_keywords: string[], flagged_keywords: string[], english_bridge: string }
 { type: "examiner_delta", turnId, text }
-{ type: "tts_start", turnId, sampleRate }
+{ type: "tts_start", turnId, sampleRate, lang? }   // lang: TTS language_code this turn is voiced in, e.g. "kn-IN"
 { type: "tts_end", turnId }
 { type: "turn_cancel", turnId, reason: "barge_in" | "error" }
-{ type: "metrics", ttftMs, firstAudioMs }       // per turn, for latency HUD/dev
+{ type: "metrics", ttftMs, firstAudioMs }       // per turn, for latency (dev)
 { type: "error", message }
 ```
 Server → client (binary): TTS audio for the *current* turn (PCM16 mono at `sampleRate` from `tts_start`). Client drops audio after a `turn_cancel` until next `tts_start`.
@@ -116,35 +123,43 @@ Output contract (must be exact):
 - `HeaderParser`: accumulates deltas, tracks brace depth/strings, emits `header` object when the first top-level `}` closes; everything after → speech stream. If parse fails → empty header, treat full text as speech.
 - Speech deltas are chunked at clause boundaries (`, . ? ! ;` or 8+ words) and pushed to TTS with flush per clause.
 
+## 6b. Multilingual flow
+- **Listen:** STT runs with `language_code=auto` (§8b). Each `stt_final` carries the detected `language`. `server/session.ts` tracks the student's language stickily: the first detection needs 2+ words or high confidence; switching away from it needs one confident (≥0.85) utterance of 4+ words, or the same new language on two consecutive utterances.
+- **Reply language:** `start.replyLang` is stored once at session start (`"auto"` default). Each turn resolves `replyLang()`: the explicit choice, else the student's detected language, else `en-IN`. The client locks the language picker while a session is running.
+- **Per-turn tag:** every live and flash turn is wrapped by `studentTurn(text, replyLang, extra)` in `server/prompts.ts`, which starts with `[reply_lang=xx-IN]`, then `STUDENT: <transcript>` and any `[APP NOTE: ...]`. Only the tag and APP NOTEs are instructions. For `en-IN` the examiner speaks English only. For any other code, it gives a short reaction or hint in that language's native script, then the question as a full English sentence.
+- **Always English:** canonical technical terms, the probing question and the `english_bridge` header field.
+- **TTS:** the Bulbul `config.language_code` is the turn's language, and `tts_start.lang` reports it. `TtsPool` (`server/sarvamTts.ts`) keeps one pre-warmed socket for the current language. `prewarm(lang)` runs when detection switches language (auto mode only). `acquire(lang)` hands out a socket for the turn and warms the next. Bulbul config is sent once per socket, so a language change opens a fresh socket.
+
 ## 7. Session state machine (`server/session.ts`)
 `idle → listening → thinking → speaking → listening …` ; any state → `ended`.
 - `stt_final` while `listening` → start turn.
 - User speech (`vad speech_start` from Sarvam, or client `barge_in`) during `thinking|speaking` → abort LLM stream (AbortController), close/flush TTS, emit `turn_cancel`, go `listening`. The interrupted user speech becomes the next turn.
 - Placement hedge interrupt: if a partial transcript accumulates ≥2 filler tokens or a pause > `hesitationMs` mid-answer with < 6 content words, server proactively starts an interrupt turn (LLM prompt flag `interrupt: true` → "Cut in sharply").
 - Opening turn: on `start`, examiner asks the first probe (no user input).
+- Wrap-up: `trackCoverage` records covered keywords from each turn's `hit_keywords` (matched by canonical term or alias). Once every checkpoint has at least one covered keyword, the next student turn gets `WRAP_UP_INSTRUCTION` once: a one-line verdict on the weakest term, then one final challenge. Not used in Flash-Grill.
 - Flash-Grill: separate prompt; each turn = one keyword prompt; client runs the 3-min timer and sends `end`.
 
 ## 8. Frontend
-- **Layout**: TopBar (logo, ModeSwitcher, plan badge) · Center (KeywordHUD chips, Transcript, BridgeCard, ExaminerCaption, Scorecard/FlashGrill overlays) · Bottom VoiceDock (VoiceOrb, mic, end, timer). Center is the only scrolling region; dock fixed.
+- **Layout**: TopBar (logo, ModeSwitcher, plan badge, live status, LanguagePicker) above three panels: Checklist (left, checkpoint progress), Conversation (center, the only auto-scrolling area, word-by-word reveal, particles as lines scroll off), Insights (right, keyword chips plus a highlights and notes feed). Bottom VoiceControl dock (tick dial with mic button, end, timer). The center cell swaps views by phase: UploadPanel, ConversationPanel, Scorecard, FlashGrill. Below 960px the side panels become drawers. Full contract: `DESIGN.md` §2.
 - **Audio in**: `getUserMedia` (echoCancellation, noiseSuppression) → AudioWorklet downsampling to 16 kHz PCM16 → 100 ms frames → WS.
-- **Audio out**: `player.ts` schedules PCM chunks on an AudioContext with a running `nextStartTime`; `stop()` cancels all sources instantly. Exposes an AnalyserNode for the orb.
-- **Client VAD** (`vad.ts`): RMS energy + hangover (or `@ricky0123/vad-web` if latency permits) used only for barge-in while playing and for the orb/hesitation metrics. Endpointing per mode config.
+- **Audio out**: `player.ts` schedules PCM chunks on an AudioContext with a running `nextStartTime`; `stop()` cancels all sources instantly. Output level (`ttsLevel`) drives the mic dial and the Siri glow.
+- **Client VAD** (`vad.ts`): energy VAD with an adaptive noise floor and hangover, used for barge-in while playing and for hesitation metrics. Turn endpointing is server-side (Saaras `silence_duration_ms` per mode config). `@ricky0123/vad-web` was not adopted.
 - **Keyword matching** (`keywords.ts`): normalize (lowercase, strip punctuation), match canonical + aliases as token sequences on partial transcripts; fuzzy (Levenshtein ≤1 per token for tokens ≥5 chars). Hit timestamp = arrival of partial → instant highlight. LLM `hit_keywords` confirm/add.
-- **Highlighter animation**: SVG/CSS stroke sweeping left→right behind chip text (~350 ms, `#FFE853`), then cross-fade to cyan verified state. Flagged → coral shake.
+- **Keyword chips** (`KeywordChip`): on a hit, a sweep fills behind the label (scaleX, ~0.5 s) and the chip springs. `verified` adds a check mark; `flagged` adds "!" and uses the `--flag` tone. Hovering shows alias tips. Colours are the DESIGN.md tokens (`--hit`, `--flag`, `--bridge`).
 - **Metrics** (`metrics.ts`): fillers list (en + hi/kn/ta/te common: um, uh, like, basically, actually, so, matlab, yaani, ennu, adhu, na, haan, toh), pause detection from VAD gaps, weighted hit rate, checkpoint coverage.
-- **Store** (zustand): mode, plan, rubric, sessionState, transcript segments, keyword states, bridge cards, examiner lines, metrics, latency.
+- **Store** (zustand): mode, plan, replyLang and detectedLang, rubric, phase and voice state, transcript segments, keyword states, bridge cards, notes, examiner line, metrics, latency.
 
 ## 8b. Vendor wiring (resolved from docs/API_REFERENCE.md)
 - **STT**: raw `ws` to `wss://api.sarvam.ai/speech-to-text-realtime/ws` with header `API-SUBSCRIPTION-KEY`.
   - Query: `model=saaras:v4&language_code=auto&stream_type=fast&mode=codemix&endpointing=vad&encoding=linear16&sample_rate=16000&silence_duration_ms=<mode vadEndpointMs>&keyterms=<JSON array of rubric canonical keywords, ≤50>`.
   - Send `{"event":"audio_input","audio":"<b64 PCM16>"}` per ~100 ms chunk, `{"event":"ping"}` every 30 s idle, and `{"event":"end"}` on close.
-  - Handle `transcript.partial`, `transcript.final`, `vad.speech_start`, `vad.speech_end`, `error` (`is_fatal`).
+  - Handle `transcript.partial`, `transcript.final`, `vad.speech_start`, `vad.speech_end`, `error` (`is_fatal`). The detected language on `transcript.final` becomes `stt_final.language`.
   - The relay forwards the client's binary frames after base64-encoding them. One STT socket per session.
 - **TTS**: raw `ws` to `wss://api.sarvam.ai/text-to-speech/ws?model=bulbul:v4-flash&send_completion_event=true` with header `Api-Subscription-Key`.
-  - First message `{"type":"config","data":{language_code:"en-IN", speaker, pace, speech_sample_rate:24000, output_audio_codec:"linear16", min_buffer_size:30, max_chunk_length:150}}`.
+  - First message `{"type":"config","data":{language_code:<turn language, en-IN by default>, speaker, pace, speech_sample_rate:24000, output_audio_codec:"linear16", min_buffer_size:30, max_chunk_length:150}}`. Languages and pooling: §6b.
   - Then `{"type":"text","data":{"text":clause}}` plus `{"type":"flush"}` per clause.
   - Audio arrives as `{"type":"audio","data":{"audio":b64}}`. Strip a 44-byte `RIFF` header if one is present, then forward as a binary frame. `tts_start.sampleRate = 24000`.
-  - **Barge-in**: there's no cancel message, so close the socket and **keep one pre-warmed TTS socket** (configured) ready for the next turn.
+  - **Barge-in**: there's no cancel message, so close the socket and keep a **pre-warmed TTS socket** for the current language ready for the next turn (`TtsPool`, §6b).
   - Speakers come from `SARVAM_TTS_SPEAKER_VIVA` / `SARVAM_TTS_SPEAKER_PLACEMENT` env, falling back to `bulbul:v3` speakers if v4 names fail (`BULBUL_MODEL` env).
 - **LLM**: DeepSeek V4.1 Flash via Sarvam Token Factory, `POST https://api.sarvam.ai/v2/chat/completions` (`SARVAM_LLM_BASE_URL`), using native `fetch`. There's no SDK. Details: [API_REFERENCE §3b](docs/API_REFERENCE.md).
   - Headers: `api-subscription-key: <key>` and `Authorization: Bearer <key>` (the docs show both). Key: `SARVAM_TOKEN_FACTORY_KEY` if set, else `SARVAM_API_KEY`.
@@ -155,7 +170,7 @@ Output contract (must be exact):
   - Rubric generation: non-streamed, `response_format:{type:"json_object"}`, with "json" and an example in the prompt. On parse failure, extract the first `{...}` block and retry once.
 
 ## 9. Design
-Palette fixed (see PRD F4). Style is **Y2K Desktop** (Viva = day desktop, Placement = night desktop) — see `DESIGN.md`, which is the UI contract.
+Visual system is the soft glass / bento system in `DESIGN.md`, which is the UI contract: frosted-glass cards on a lavender→pink mesh, neumorphic controls, dot-matrix numerals and spring motion. Viva is light glass; Placement (`html[data-mode="placement"]`) is deep indigo night glass with a hot-pink accent. The Y2K Desktop / pixel style and the earlier black-yellow-cyan-coral palette are retired.
 
 ## 10. Env
 ```
@@ -186,3 +201,4 @@ Integration + typecheck + smoke test by the lead after tracks land. Contracts = 
 - Relay `/health` ok; demo rubric endpoint returns valid rubric.
 - With keys set: speak → partial transcript appears, chips highlight, examiner audio plays; speaking over examiner cuts audio.
 - Scorecard renders after End; Flash-Grill runs 3 min and ends with mini-score.
+- Multilingual: with `replyLang=auto`, answer in Hindi → `stt_final.language` is `hi-IN`, the reply is in Hindi script followed by an English question, and `tts_start.lang` is `hi-IN`.

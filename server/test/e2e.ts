@@ -200,6 +200,59 @@ async function main(): Promise<void> {
     check("final transcript forwarded to LLM as user message", !!userCall);
     check("user-turn audio frames arrived", A.ev.slice(tsU, endU).some((e) => e.kind === "bin"));
 
+    // ---------- language: auto follows detected STT language ----------
+    const openTs = A.ev.find((e) => e.kind === "json" && e.m.type === "tts_start") as any;
+    check("opening tts_start.lang is en-IN before any detection", openTs?.m.lang === "en-IN", String(openTs?.m.lang));
+    check("stt_final carries detected language", (A.ev[fin] as any).m.language === "hi-IN", String((A.ev[fin] as any).m.language));
+    const uTs = A.ev[A.json("tts_start", fin)] as any;
+    check("auto replyLang: next tts_start.lang follows detection (hi-IN)", uTs?.m.lang === "hi-IN", String(uTs?.m.lang));
+    check("auto replyLang: TTS socket configured with hi-IN", mock.stats.ttsLangs.includes("hi-IN"), mock.stats.ttsLangs.join(","));
+    check("user turn message carries [reply_lang=hi-IN]", !!userCall && userCall.userMsg.includes("[reply_lang=hi-IN]"), userCall?.userMsg.slice(0, 60));
+
+    // ---------- openings, raw history, quote stripping ----------
+    const openCall = mock.stats.llmCalls[0];
+    check("opening sent as APP NOTE with reply_lang tag", !!openCall && openCall.userMsg.startsWith("[reply_lang=en-IN]") && openCall.userMsg.includes("[APP NOTE: Session start") && !openCall.userMsg.includes("STUDENT: Session start"), openCall?.userMsg.slice(0, 80));
+    const histCall = mock.stats.llmCalls.find((c) => c.userMsg.includes("matlab foreign key basically"));
+    const prevAssistant = histCall?.msgs.filter((m) => m.role === "assistant").pop();
+    check("assistant history keeps the JSON header line", !!prevAssistant && prevAssistant.content.startsWith('{"hit_keywords":["foreign key"]') && prevAssistant.content.includes("\n"), prevAssistant?.content.slice(0, 80));
+    const allSpeech = A.ev.filter((e) => e.kind === "json" && e.m.type === "examiner_delta").map((e: any) => e.m.text).join("");
+    check("quotes stripped from captions, contractions kept", !allSpeech.includes('"') && allSpeech.includes("don't"), allSpeech.slice(0, 60));
+
+    // ---------- session G: wrap-up note fires once coverage is complete ----------
+    const G = new Client(`ws://127.0.0.1:${RELAY_PORT}/session`);
+    await G.open();
+    G.send({ type: "start", mode: "viva", rubricId: j1.id });
+    await G.waitType("tts_end");
+    const gm = G.ev.length;
+    for (let i = 0; i < 15; i++) {
+      G.ws.send(pcm);
+      await sleep(100);
+    }
+    await G.waitType("tts_end", gm, 6000);
+    const wrapCalls = mock.stats.llmCalls.filter((c) => c.userMsg.includes("Every checkpoint is now covered"));
+    check("wrap-up note sent exactly once on the next user turn", wrapCalls.length === 1 && wrapCalls[0].userMsg.includes("matlab foreign"), String(wrapCalls.length));
+    G.send({ type: "end" });
+
+    // ---------- session F: forced replyLang overrides detection ----------
+    const F = new Client(`ws://127.0.0.1:${RELAY_PORT}/session`);
+    await F.open();
+    F.send({ type: "start", mode: "viva", rubricId: "demo-viva", replyLang: "kn-IN" });
+    const fTsOpen = await F.waitType("tts_start");
+    check("forced replyLang: opening tts_start.lang kn-IN", fTsOpen >= 0 && (F.ev[fTsOpen] as any).m.lang === "kn-IN");
+    check("forced replyLang: TTS configured kn-IN", mock.stats.ttsLangs.includes("kn-IN"));
+    await F.waitType("tts_end");
+    const fm2 = F.ev.length;
+    for (let i = 0; i < 15; i++) {
+      F.ws.send(pcm);
+      await sleep(100);
+    }
+    const fFin = await F.waitType("stt_final", fm2, 3000);
+    check("forced: stt_final still reports detected hi-IN", fFin >= 0 && (F.ev[fFin] as any).m.language === "hi-IN");
+    const fTs2 = await F.waitType("tts_start", fFin, 5000);
+    check("forced replyLang stays kn-IN after hi-IN detection", fTs2 >= 0 && (F.ev[fTs2] as any).m.lang === "kn-IN");
+    check("forced: LLM tag reply_lang=kn-IN", mock.stats.llmCalls.some((c) => c.userMsg.includes("matlab foreign") && c.userMsg.includes("[reply_lang=kn-IN]")));
+    F.send({ type: "end" });
+
     // ---------- session B: barge-in + flash ----------
     const B = new Client(`ws://127.0.0.1:${RELAY_PORT}/session`);
     await B.open();

@@ -10,7 +10,7 @@ export interface SttOpts {
 
 /**
  * Sarvam realtime STT client.
- * Events: partial(text), final(text,startMs,endMs), speechStart(), speechEnd(), error(message,fatal)
+ * Events: partial(text, language?), final(text,startMs,endMs,language?,languageProb?), speechStart(), speechEnd(), error(message,fatal)
  */
 export class SarvamStt extends EventEmitter {
   private ws: WebSocket | null = null;
@@ -99,7 +99,7 @@ export class SarvamStt extends EventEmitter {
     }
     switch (m.event) {
       case "transcript.partial":
-        if (m.text) this.emit("partial", String(m.text));
+        if (m.text) this.emit("partial", String(m.text), typeof m.language === "string" ? m.language : undefined);
         break;
       case "transcript.final": {
         const text = String(m.text ?? "");
@@ -107,7 +107,10 @@ export class SarvamStt extends EventEmitter {
         const startMs = typeof m.start_s === "number" ? Math.round(m.start_s * 1000) : this.lastFinalMs;
         const endMs = typeof m.end_s === "number" ? Math.round(m.end_s * 1000) : nowMs;
         this.lastFinalMs = endMs;
-        this.emit("final", text, startMs, endMs);
+        // Auto-detect fields (only present when language_code=auto): `language`, `language_confidence`.
+        const lang = typeof m.language === "string" ? m.language : typeof m.language_code === "string" ? m.language_code : undefined;
+        const conf = typeof m.language_confidence === "number" ? m.language_confidence : typeof m.language_probability === "number" ? m.language_probability : undefined;
+        this.emit("final", text, startMs, endMs, lang, conf);
         break;
       }
       case "vad.speech_start":

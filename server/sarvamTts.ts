@@ -3,6 +3,7 @@ import { config, log, speakerFor } from "./config";
 import { MODE_CONFIGS } from "../shared/rubric";
 import type { Mode } from "../shared/rubric";
 import { TTS_SAMPLE_RATE } from "../shared/protocol";
+import type { SpeechLang } from "../shared/languages";
 
 /** Shared across sockets so a v3 fallback sticks for the whole session. */
 export interface TtsVoice {
@@ -32,7 +33,7 @@ export class TtsSocket {
   private pingT: NodeJS.Timeout | null = null;
   private gotAudio = false;
 
-  constructor(private voice: TtsVoice, private mode: Mode) {
+  constructor(private voice: TtsVoice, private mode: Mode, readonly lang: SpeechLang = "en-IN") {
     this.connect();
   }
 
@@ -47,7 +48,7 @@ export class TtsSocket {
         JSON.stringify({
           type: "config",
           data: {
-            language_code: "en-IN",
+            language_code: this.lang,
             speaker: this.voice.speaker,
             pace: MODE_CONFIGS[this.mode].ttsPace,
             speech_sample_rate: TTS_SAMPLE_RATE,
@@ -170,28 +171,44 @@ export class TtsSocket {
   }
 }
 
-/** Keeps one pre-warmed configured TTS socket ready. */
+/**
+ * Keeps one pre-warmed configured TTS socket ready for the CURRENT language.
+ * Bulbul's config is sent once per socket (re-config on an open socket is unverified), so a language
+ * change opens a fresh socket; callers should prewarm(lang) as soon as the language is known.
+ */
 export class TtsPool {
   private warm: TtsSocket | null = null;
   private voice: TtsVoice;
   private closed = false;
 
-  constructor(private mode: Mode) {
+  constructor(private mode: Mode, private lang: SpeechLang = "en-IN") {
     this.voice = initialVoice(mode);
     this.warmUp();
   }
 
   private warmUp(): void {
     if (this.closed) return;
-    const s = new TtsSocket(this.voice, this.mode);
+    const s = new TtsSocket(this.voice, this.mode, this.lang);
     s.onError = (m) => log("tts", "warm socket error:", m);
     this.warm = s;
   }
 
-  /** Hand out the warm socket (or a fresh one) and start warming the next. */
-  acquire(): TtsSocket {
+  /** Switch the warm socket to `lang` (no-op if already warm for it). */
+  prewarm(lang: SpeechLang): void {
+    if (this.closed || lang === this.lang) return;
+    this.lang = lang;
+    this.warm?.close();
+    this.warmUp();
+  }
+
+  /** Hand out a socket configured for `lang` (warm if possible) and start warming the next. */
+  acquire(lang: SpeechLang = this.lang): TtsSocket {
     let s = this.warm;
-    if (!s || s.closed) s = new TtsSocket(this.voice, this.mode);
+    if (lang !== this.lang) {
+      this.warm?.close();
+      this.lang = lang;
+      s = new TtsSocket(this.voice, this.mode, lang);
+    } else if (!s || s.closed) s = new TtsSocket(this.voice, this.mode, lang);
     this.warm = null;
     this.warmUp();
     return s;

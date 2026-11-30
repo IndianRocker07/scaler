@@ -1,0 +1,137 @@
+/* SiriGlow — Apple-Intelligence-style animated edge glow around the viewport.
+   Colours flow via an animated registered angle; JS (SiriGlow.tsx) writes opacity + --amp + scale vars. */
+
+@property --siri-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+.root {
+  --siri-r: 22px; /* display corner radius */
+  --amp: 0;
+  --haze-sx: 1;
+  --haze-sy: 1;
+  --glow-sx: 1;
+  --glow-sy: 1;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  contain: strict;
+  overflow: hidden;
+  border-radius: var(--siri-r);
+  animation: siri-flow 5.2s linear infinite;
+  animation-play-state: paused;
+}
+.root[data-on="true"] {
+  visibility: visible;
+  animation-play-state: running;
+}
+
+@media (pointer: coarse) {
+  .root {
+    --siri-r: 44px;
+  }
+}
+
+@keyframes siri-flow {
+  to {
+    --siri-angle: 360deg;
+  }
+}
+
+.group {
+  position: absolute;
+  inset: 0;
+}
+
+/* palettes (flat brand colours: mint -> periwinkle -> pink) */
+.warmFill {
+  background: conic-gradient(
+    from var(--siri-angle) at 50% 50%,
+    var(--mint),
+    var(--peri),
+    var(--pink),
+    var(--peri),
+    var(--mint)
+  );
+}
+.coldFill {
+  /* "thinking": quieter, counter-rotating, mint/periwinkle only */
+  background: conic-gradient(
+    from calc(90deg - var(--siri-angle) * 0.6) at 50% 50%,
+    var(--peri),
+    var(--mint),
+    var(--peri)
+  );
+}
+
+/* soft inward fade on all four edges (used by haze + glow) */
+.haze,
+.glow {
+  position: absolute;
+  --fade: 60px;
+  -webkit-mask-image: linear-gradient(to right, #000, rgba(0, 0, 0, 0.4) calc(var(--fade) * 0.4), transparent var(--fade)),
+    linear-gradient(to left, #000, rgba(0, 0, 0, 0.4) calc(var(--fade) * 0.4), transparent var(--fade)),
+    linear-gradient(to bottom, #000, rgba(0, 0, 0, 0.4) calc(var(--fade) * 0.4), transparent var(--fade)),
+    linear-gradient(to top, #000, rgba(0, 0, 0, 0.4) calc(var(--fade) * 0.4), transparent var(--fade));
+  mask-image: linear-gradient(to right, #000, rgba(0, 0, 0, 0.4) calc(var(--fade) * 0.4), transparent var(--fade)),
+    linear-gradient(to left, #000, rgba(0, 0, 0, 0.4) calc(var(--fade) * 0.4), transparent var(--fade)),
+    linear-gradient(to bottom, #000, rgba(0, 0, 0, 0.4) calc(var(--fade) * 0.4), transparent var(--fade)),
+    linear-gradient(to top, #000, rgba(0, 0, 0, 0.4) calc(var(--fade) * 0.4), transparent var(--fade));
+  will-change: transform, opacity;
+}
+
+/* wide, faint outer haze — breathes thickest */
+.haze {
+  inset: -40px; /* keep in sync with HAZE_INSET */
+  --fade: 170px;
+  display: none; /* flat palette: no wide haze layer */
+  border-radius: calc(var(--siri-r) + 40px);
+  opacity: 0;
+  transform: scale(var(--haze-sx), var(--haze-sy));
+}
+
+/* main soft glow */
+.glow {
+  inset: -24px; /* keep in sync with GLOW_INSET */
+  --fade: 30px; /* minimal halo hugging the edge */
+  border-radius: calc(var(--siri-r) + 24px);
+  opacity: calc(0.3 + var(--amp) * 0.3);
+  transform: scale(var(--glow-sx), var(--glow-sy));
+}
+
+/* crisp inner edge: a thin ring that follows the display radius */
+.edge {
+  position: absolute;
+  inset: 0;
+  padding: 3px;
+  border-radius: var(--siri-r);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: calc(0.85 + var(--amp) * 0.15);
+  will-change: opacity;
+}
+
+/* the cold (thinking) layer is quieter overall */
+.coldFill.glow {
+  opacity: calc(0.2 + var(--amp) * 0.25);
+}
+.coldFill.edge {
+  opacity: 0.55;
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .root {
+    animation: none;
+  }
+  .haze,
+  .glow {
+    transform: none;
+  }
+}

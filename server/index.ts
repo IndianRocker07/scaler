@@ -2,7 +2,7 @@ import http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import busboy from "busboy";
 import { WebSocketServer } from "ws";
-import { config, log } from "./config";
+import { config, isAllowedOrigin, log } from "./config";
 import { SessionController } from "./session";
 import { RubricError, extractTextFromFile, generateRubric, getDemoRubric } from "./rubric";
 import type { Mode } from "../shared/rubric";
@@ -15,7 +15,7 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 function cors(req: IncomingMessage, res: ServerResponse): void {
   const origin = req.headers.origin;
-  if (origin && config.allowedOrigins.includes(origin)) {
+  if (origin && isAllowedOrigin(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
   }

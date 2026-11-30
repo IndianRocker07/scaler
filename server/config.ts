@@ -27,12 +27,23 @@ export const config = {
   speakerPlacement: env("SARVAM_TTS_SPEAKER_PLACEMENT", "shubh_en_customer"),
   /** bulbul:v3 speakers used when the v4 model/speaker is rejected. */
   fallbackSpeakers: { viva: "priya", placement: "rahul" } as Record<Mode, string>,
-  allowedOrigins: ["http://localhost:3000", "http://127.0.0.1:3000"],
+  /** Extra allowed browser origins (comma-separated RELAY_ALLOWED_ORIGINS). Any localhost port is always allowed. */
+  allowedOrigins: env("RELAY_ALLOWED_ORIGINS")
+    .split(",")
+    .map((o) => o.trim().replace(/\/+$/, ""))
+    .filter(Boolean),
   sttUrl: env("SARVAM_STT_URL", "wss://api.sarvam.ai/speech-to-text-realtime/ws"),
   ttsUrl: env("SARVAM_TTS_URL", "wss://api.sarvam.ai/text-to-speech/ws"),
   llmUrl: `${llmBase}/chat/completions`,
   rubricMaxChars: 24000,
 };
+
+const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
+/** Dev on any localhost port (Next picks 3001+ when 3000 is busy), plus explicitly configured origins. */
+export function isAllowedOrigin(origin: string): boolean {
+  return LOCAL_ORIGIN.test(origin) || config.allowedOrigins.includes(origin);
+}
 
 export function speakerFor(mode: Mode): string {
   return mode === "viva" ? config.speakerViva : config.speakerPlacement;

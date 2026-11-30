@@ -1,0 +1,378 @@
+.card {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.inner {
+  width: 100%;
+  max-width: 580px;
+  margin: auto;
+  padding: clamp(20px, 4vh, 44px) clamp(18px, 3vw, 36px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(14px, 2.4vh, 22px);
+}
+
+.head {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  justify-items: center;
+}
+.title {
+  font-size: clamp(26px, 3.4vw, 38px);
+  font-weight: 640;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+.sub {
+  max-width: 44ch;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+
+/* ---------- load state ---------- */
+.load {
+  display: grid;
+  gap: 14px;
+}
+
+.drop {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: clamp(18px, 3.4vh, 30px) 16px;
+  border-radius: var(--r-lg);
+  background: var(--surface-sunken);
+  text-align: center;
+  transition: background-color var(--dur-3) var(--ease-out);
+}
+.drop:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.drop[data-drag="1"] {
+  background: var(--mint-soft);
+}
+:global(html[data-mode="placement"]) .drop[data-drag="1"] {
+  background: var(--surface-strong);
+}
+.dash {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.dash rect {
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  rx: 19px;
+  fill: none;
+  stroke: var(--hairline-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 7;
+  transition: stroke var(--dur-3) var(--ease-out);
+}
+.drop:hover .dash rect,
+.drop[data-drag="1"] .dash rect,
+.drop[data-busy="1"] .dash rect {
+  stroke: var(--ink-3);
+  animation: march 0.9s linear infinite;
+}
+@keyframes march {
+  to {
+    stroke-dashoffset: -26;
+  }
+}
+
+.dropIcon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  color: var(--on-color);
+  background: var(--icon-btn);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-neu);
+  transition: transform var(--dur-3) var(--ease-spring);
+}
+.drop:hover .dropIcon {
+  transform: translateY(-3px);
+}
+.drop[data-drag="1"] .dropIcon {
+  transform: translateY(-6px) scale(1.12);
+  color: var(--on-color);
+  background: var(--mint);
+}
+.drop[data-busy="1"] .dropIcon {
+  animation: bob 1.1s var(--ease-in-out) infinite alternate;
+}
+@keyframes bob {
+  to {
+    transform: translateY(-5px) rotate(12deg);
+  }
+}
+.dropTitle {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+.dropSub {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.progress {
+  position: absolute;
+  left: 20%;
+  right: 20%;
+  bottom: 12px;
+  height: 3px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--hairline);
+}
+.progress::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--ink);
+  animation: indet 1.2s var(--ease-in-out) infinite;
+}
+@keyframes indet {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.or::before,
+.or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--hairline-strong);
+}
+
+.paste {
+  display: grid;
+  border-radius: var(--r-lg);
+  background: var(--surface-sunken);
+  border: 1px solid var(--hairline);
+  transition: box-shadow var(--dur-2) var(--ease-out);
+}
+.paste:focus-within {
+  box-shadow: var(--focus-ring);
+}
+.paste textarea {
+  width: 100%;
+  min-height: 64px;
+  max-height: 22dvh;
+  padding: 14px 16px 4px;
+  border: 0;
+  background: transparent;
+  resize: none;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.paste textarea:focus-visible {
+  box-shadow: none;
+}
+.paste textarea::placeholder {
+  color: var(--ink-3);
+}
+.pasteBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px 8px 16px;
+}
+.count {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.count[data-ok="1"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.demoRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.demoText {
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+/* ---------- ready state (flat periwinkle card) ---------- */
+.ready {
+  position: relative;
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+  border-radius: var(--r-xl);
+  color: var(--on-color);
+  background: var(--peri);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+.readyTop {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.readyMeta {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.readyEyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+.readyTitle {
+  font-size: 19px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.readyStats {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.readyStats > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--peri-soft);
+}
+.big {
+  font-size: 40px;
+  color: var(--on-color);
+}
+.statLabel {
+  font-size: 12px;
+  opacity: 0.85;
+}
+.readyActions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.readyActions :global(button[data-variant="primary"]) {
+  background: var(--mint);
+  color: var(--on-color);
+  text-shadow: none;
+  box-shadow: none;
+  border: 1px solid var(--on-color);
+}
+.readyHint {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+/* ---------- how it works ---------- */
+.steps {
+  display: flex;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.step {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px 0 5px;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+.stepN {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--ink-2);
+  background: var(--surface-sunken);
+}
+.step[data-done="1"] .stepN {
+  color: var(--on-color);
+  background: var(--mint);
+}
+
+@media (max-height: 820px), (max-width: 520px) {
+  .steps {
+    display: none;
+  }
+}
+@media (max-height: 780px) {
+  .inner {
+    padding-block: 14px;
+    gap: 10px;
+  }
+  .sub {
+    display: none;
+  }
+  .title {
+    font-size: 28px;
+  }
+  .drop {
+    padding-block: 12px;
+  }
+  .paste textarea {
+    min-height: 44px;
+    height: 44px;
+    padding-top: 10px;
+  }
+  .pasteBar {
+    padding-block: 4px 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop:hover .dash rect,
+  .drop[data-drag="1"] .dash rect,
+  .drop[data-busy="1"] .dash rect,
+  .drop[data-busy="1"] .dropIcon {
+    animation: none;
+  }
+}
