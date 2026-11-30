@@ -119,8 +119,8 @@ export class SessionController {
   private sendBin(b: Buffer): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(b, { binary: true });
   }
-  private fatal(message: string): void {
-    this.send({ type: "error", message, fatal: true });
+  private fatal(message: string, code?: string): void {
+    this.send({ type: "error", message, fatal: true, ...(code ? { code } : {}) });
     this.shutdown();
     try {
       this.ws.close(1011, "fatal");
@@ -158,7 +158,7 @@ export class SessionController {
 
   private start(m: Extract<ClientMsg, { type: "start" }>): void {
     if (this.state !== "idle") return this.send({ type: "error", message: "Session already started" });
-    if (!config.apiKey) return this.fatal("SARVAM_API_KEY is not set on the relay server. Add it to .env and restart.");
+    if (!config.apiKey) return this.fatal("SARVAM_API_KEY is not set on the server. Add it to .env (see .env.example) and restart.", "key_not_set");
     if (m.mode !== "viva" && m.mode !== "placement") return this.fatal(`Unknown mode: ${String(m.mode)}`);
     const rubric = getRubricById(m.rubricId);
     if (!rubric) return this.fatal(`Unknown rubricId "${m.rubricId}". Re-upload the document or use a demo rubric.`);

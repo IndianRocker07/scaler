@@ -66,6 +66,13 @@ export interface FlashState {
   clearedIds: string[];
 }
 
+export interface ServerInfo {
+  status: "checking" | "ok" | "no_key" | "unreachable";
+  keys?: { sarvam: boolean; llm: boolean };
+  /** true while auto-polling an unreachable relay (booting / waking up). */
+  retrying?: boolean;
+}
+
 export interface AppState {
   mode: Mode;
   plan: Plan;
@@ -93,6 +100,8 @@ export interface AppState {
   speakingLang: SpeechLang | null;
   /** Highlights & notes feed (right panel). */
   notes: Note[];
+  /** Relay health (key configured / reachable). */
+  server: ServerInfo;
 
   set: (p: Partial<AppState>) => void;
   setMode: (m: Mode) => void; // gated: placement on free plan opens upgrade sheet
@@ -135,6 +144,7 @@ export const useApp = create<AppState>((set, get) => ({
   detectedLang: null,
   speakingLang: null,
   notes: [],
+  server: { status: "checking" },
 
   set: (p) => set(p),
   setMode: (m) => {

@@ -205,6 +205,7 @@ export function VoiceControl() {
   const set = useApp((s) => s.set);
   const resetSession = useApp((s) => s.resetSession);
   const upgradeOpen = useApp((s) => s.upgradeOpen);
+  const serverStatus = useApp((s) => s.server.status);
 
   const [busy, setBusy] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -222,7 +223,8 @@ export function VoiceControl() {
   const running = phase === "connecting" || phase === "live" || phase === "flash";
   const live = phase === "live" || phase === "flash";
   const voice: VoiceState = live ? voiceRaw : "idle";
-  const canStart = hasRubric && (phase === "setup" || phase === "scorecard") && !busy;
+  const serverBlock = serverStatus === "no_key" ? "Key not set" : serverStatus === "unreachable" ? "Server offline" : null;
+  const canStart = hasRubric && !serverBlock && (phase === "setup" || phase === "scorecard") && !busy;
   const canEnd = running;
   const canBarge = live && voice === "speaking";
 
@@ -254,7 +256,8 @@ export function VoiceControl() {
     try {
       await loadDemoRubric(mode);
     } catch (e) {
-      set({ error: e instanceof Error ? e.message : "Could not load the demo rubric." });
+      // unreachable relay is explained by the on-screen notice; skip the toast
+      if (useApp.getState().server.status !== "unreachable") set({ error: e instanceof Error ? e.message : "Could not load the demo rubric." });
     } finally {
       setDemoBusy(false);
     }
@@ -267,7 +270,7 @@ export function VoiceControl() {
   const onMic = () => {
     if (canStart) return void onStart();
     if (canBarge) return bargeIn();
-    if (phase === "setup" && !hasRubric) return nudge();
+    if (phase === "setup" && (!hasRubric || serverBlock)) return nudge();
   };
 
   // Latest handler for the global keyboard shortcut.
@@ -387,7 +390,7 @@ export function VoiceControl() {
   if (phase === "connecting" || busy) icon = "connecting";
   else if (live) icon = voice === "idle" ? "mic" : voice;
   else if (phase === "scorecard") icon = "again";
-  else icon = hasRubric ? "mic" : "micLocked";
+  else icon = hasRubric && !serverBlock ? "mic" : "micLocked";
 
   let status: string;
   if (phase === "connecting" || busy) status = "Connecting…";
@@ -405,6 +408,7 @@ export function VoiceControl() {
               ? "Go ahead — you have the floor"
               : "Listening…";
   } else if (phase === "scorecard") status = "Tap to grill again";
+  else if (serverBlock && (phase === "setup" || phase === "scorecard")) status = serverBlock;
   else if (!hasRubric) status = mode === "viva" ? "Load a rubric to unlock the mic" : "Load a rubric first";
   else status = mode === "viva" ? "Tap to start" : "Tap to start. Then go.";
 
@@ -414,10 +418,12 @@ export function VoiceControl() {
       : "Start session"
     : canBarge
       ? "Interrupt the examiner"
+      : serverBlock && (phase === "setup" || phase === "scorecard")
+        ? `Microphone locked: ${serverBlock.toLowerCase()}`
       : phase === "setup" && !hasRubric
         ? "Microphone locked: load a rubric first"
         : `Microphone, ${status.replace("…", "")}`;
-  const micActionable = canStart || canBarge || (phase === "setup" && !hasRubric);
+  const micActionable = canStart || canBarge || (phase === "setup" && (!hasRubric || !!serverBlock));
 
   const phaseLabel =
     phase === "flash"

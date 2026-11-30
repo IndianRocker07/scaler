@@ -86,8 +86,8 @@ function readMultipart(req: IncomingMessage, defaultMode: Mode): Promise<{ text:
 }
 
 async function handleRubricPost(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
-  if (!config.apiKey) {
-    return json(res, 503, { error: "SARVAM_API_KEY is not set on the relay server; rubric generation is unavailable. Use a demo rubric or set the key in .env." });
+  if (!config.llmApiKey) {
+    return json(res, 503, { error: "key_not_set", message: "SARVAM_API_KEY is not set on the server — uploads need it. Try a demo rubric." });
   }
   const ctype = (req.headers["content-type"] ?? "").toLowerCase();
   let text: string;
@@ -123,10 +123,9 @@ const server = http.createServer((req, res) => {
     if (req.method === "GET" && url.pathname === "/health") {
       return json(res, 200, {
         ok: true,
-        sarvamKey: !!config.apiKey,
+        keys: { sarvam: !!config.apiKey, llm: !!config.llmApiKey },
         llmModel: config.llmModel,
         bulbulModel: config.bulbulModel,
-        warning: config.apiKey ? undefined : "SARVAM_API_KEY missing: STT/LLM/TTS and rubric generation are disabled",
       });
     }
     if (req.method === "GET" && url.pathname === "/api/rubric/demo") {
@@ -137,7 +136,7 @@ const server = http.createServer((req, res) => {
   })().catch((e) => {
     const status = e instanceof RubricError ? e.status : 500;
     log("http", `${req.method} ${url.pathname} -> ${status}:`, (e as Error).message);
-    if (!res.headersSent) json(res, status, { error: (e as Error).message });
+    if (!res.headersSent) json(res, status, { error: (e as Error).message, message: (e as Error).message });
     else res.end();
   });
 });

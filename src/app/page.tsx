@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { useServerHealth } from "@/lib/health";
 import { useApp, hydrateFromStorage, type SessionPhase } from "@/lib/store";
 import { TopBar } from "@/components/TopBar";
 import { ChecklistPanel } from "@/components/ChecklistPanel";
@@ -37,6 +38,7 @@ export default function Page() {
   const [drawer, setDrawer] = useState<null | "left" | "right">(null);
   const center = centerFor(phase);
 
+  useServerHealth();
   useEffect(() => {
     hydrateFromStorage();
   }, []);

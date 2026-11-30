@@ -7,12 +7,9 @@ import styles from "./TopBar.module.css";
 
 function Mark() {
   return (
-    <span className={styles.mark} aria-hidden>
-      <svg viewBox="0 0 32 32" width="18" height="18">
-        <path d="M6 21a10 10 0 0 1 20 0" fill="none" stroke="#111111" strokeWidth="2.6" strokeLinecap="round" strokeDasharray="0.1 4.6" />
-        <path d="M16 21 21.5 13" stroke="var(--tick)" strokeWidth="2.6" strokeLinecap="round" />
-        <circle cx="16" cy="21" r="2.2" fill="#111111" />
-      </svg>
+    <span className={styles.mark}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logo-mark.png" alt="Grill" width={36} height={36} draggable={false} />
     </span>
   );
 }

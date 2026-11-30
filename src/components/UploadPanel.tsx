@@ -5,6 +5,7 @@ import { useApp } from "@/lib/store";
 import { loadDemoRubric, startSession, uploadSource } from "@/lib/session";
 import { Button } from "./Button";
 import { Icon } from "./ui/Icon";
+import { ServerNotice } from "./ServerNotice";
 import { RevealText } from "./ui/RevealText";
 import styles from "./UploadPanel.module.css";
 
@@ -15,6 +16,8 @@ export function UploadPanel() {
   const mode = useApp((s) => s.mode);
   const rubric = useApp((s) => s.rubric);
   const set = useApp((s) => s.set);
+  const serverStatus = useApp((s) => s.server.status);
+  const noKey = serverStatus === "no_key";
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<null | "file" | "text" | "demo">(null);
   const [drag, setDrag] = useState(false);
@@ -28,7 +31,11 @@ export function UploadPanel() {
       const r = (await fn()) as typeof rubric;
       if (r && typeof r === "object" && "keywords" in r) set({ rubric: r });
     } catch (e) {
-      set({ error: e instanceof Error ? e.message : "Could not read that source. Try pasting the text instead." });
+      const msg = e instanceof Error ? e.message : "Could not read that source. Try pasting the text instead.";
+      // Network / key problems are explained by the notice card; don't also throw a toast.
+      const offline = useApp.getState().server.status === "unreachable" || /failed to fetch/i.test(msg);
+      if (offline) set({ server: { status: "unreachable" } });
+      else set({ error: msg });
     } finally {
       setBusy(null);
     }
@@ -39,7 +46,7 @@ export function UploadPanel() {
   };
 
   const viva = mode === "viva";
-  const canBuild = text.trim().length >= 20;
+  const canBuild = text.trim().length >= 20 && !noKey;
   const steps = viva
     ? ["Load material", "Talk in any language", "Re-drill misses"]
     : ["Load resume", "Answer fast", "Re-drill misses"];
@@ -69,6 +76,8 @@ export function UploadPanel() {
             }
           />
         </header>
+
+        <ServerNotice />
 
         <AnimatePresence mode="popLayout" initial={false}>
           {rubric ? (
@@ -104,9 +113,9 @@ export function UploadPanel() {
                 </div>
               </div>
               <div className={styles.readyActions}>
-                <Button variant="primary" size="lg" onClick={() => void startSession()}>
+                <Button variant="primary" size="lg" disabled={noKey || serverStatus === "unreachable"} onClick={() => void startSession()}>
                   <Icon name="mic" size={18} />
-                  Start grilling
+                  {noKey ? "Key not set" : serverStatus === "unreachable" ? "Server offline" : "Start grilling"}
                 </Button>
                 <span className={styles.readyHint}>or tap the mic below</span>
               </div>
@@ -125,7 +134,8 @@ export function UploadPanel() {
                 className={styles.drop}
                 data-drag={drag ? 1 : 0}
                 data-busy={busy === "file" ? 1 : 0}
-                disabled={busy !== null}
+                disabled={busy !== null || noKey}
+                title={noKey ? "Key not set" : undefined}
                 aria-label="Upload a file: PDF, code, markdown or text"
                 whileHover={busy ? undefined : { scale: 1.012 }}
                 whileTap={busy ? undefined : { scale: 0.985 }}
@@ -182,7 +192,7 @@ export function UploadPanel() {
                     {text.trim().length < 20 && text.length > 0 ? `${20 - text.trim().length} more characters` : text.length ? `${text.trim().length} chars` : ""}
                   </span>
                   <Button variant="primary" size="sm" disabled={busy !== null || !canBuild} onClick={() => run("text", () => uploadSource(text, mode))}>
-                    {busy === "text" ? "Building…" : "Build rubric"}
+                    {busy === "text" ? "Building…" : noKey ? "Key not set" : "Build rubric"}
                     {busy !== "text" && <Icon name="arrowRight" size={14} strokeWidth={2.2} />}
                   </Button>
                 </div>

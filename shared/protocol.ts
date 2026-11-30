@@ -30,7 +30,7 @@ export type ServerMsg =
   | { type: "tts_end"; turnId: string }
   | { type: "turn_cancel"; turnId: string; reason: CancelReason }
   | { type: "metrics"; turnId: string; ttftMs: number; firstAudioMs: number }
-  | { type: "error"; message: string; fatal?: boolean };
+  | { type: "error"; message: string; fatal?: boolean; code?: string };
 
 /** The JSON header the LLM must emit first on every turn. */
 export interface UiStateHeader {

@@ -83,6 +83,36 @@ docs/       API_REFERENCE.md              verified Sarvam API notes
 
 Full layout: SPEC §2.
 
+## Deploy / Run
+
+### 1. Local, one command (Docker)
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:3000 (relay on :8787, `/health`). Works with no `.env` and no keys; voice shows "key not set". To enable voice, `cp .env.example .env`, set `SARVAM_API_KEY`, and re-run.
+
+### 2. Relay on Fly.io
+
+```bash
+# install flyctl, then `fly auth login`
+# edit `app` in fly.toml (or use `fly launch --no-deploy --copy-config`)
+fly secrets set SARVAM_API_KEY=... RELAY_ALLOWED_ORIGINS=https://<project>.pages.dev
+fly deploy --ha=false
+curl https://<app>.fly.dev/health
+```
+
+- `--ha=false` keeps a single machine: rubrics are held in memory, and a second machine would double the cost.
+- Fly's Free plan includes $5/month of usage; going over bills the whole month. Keep one machine and no volumes.
+- Region is `sin` (Mumbai is not available).
+
+### 3. Frontend on Cloudflare Pages
+
+- Build command: `npx next build`, output directory: `out`
+- Environment variables: `STATIC_EXPORT=1`, `NEXT_PUBLIC_RELAY_URL=wss://<app>.fly.dev`, `NEXT_PUBLIC_RELAY_HTTP=https://<app>.fly.dev`, `NODE_VERSION=22`
+- Then add the resulting `https://<project>.pages.dev` to the relay: `fly secrets set RELAY_ALLOWED_ORIGINS=https://<project>.pages.dev`
+
 ## Docs
 
 - [PROJECT.md](PROJECT.md): product overview and core loop

@@ -134,7 +134,7 @@ async function main(): Promise<void> {
   try {
     check("relay starts and /health ok", await waitHealth());
     const h: any = await (await fetch(`${HTTP}/health`)).json();
-    check("health reports sarvamKey true", h.sarvamKey === true);
+    check("health reports keys shape", h.ok === true && h.keys?.sarvam === true && h.keys?.llm === true && !JSON.stringify(h).includes("key-"));
 
     // ---------- HTTP rubric ----------
     const src = "Primary keys uniquely identify rows; foreign keys reference primary keys in other tables to keep integrity.";

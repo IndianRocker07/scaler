@@ -19,15 +19,24 @@
   min-width: 0;
 }
 .mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 36px;
   height: 36px;
+  flex: none;
+  overflow: hidden;
   border-radius: 12px;
-  background: var(--mint);
-  color: var(--on-color);
+  background: #0d0d0d;
   box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.12);
   transition: transform var(--dur-3) var(--ease-spring);
+}
+.mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.left:active .mark {
+  transform: rotate(-4deg) scale(0.96);
 }
 .left:hover .mark {
   transform: rotate(-8deg) scale(1.06);
@@ -126,4 +135,8 @@
   .liveDot {
     animation: none;
   }
+}
+
+:global(html[data-mode="placement"]) .mark {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }

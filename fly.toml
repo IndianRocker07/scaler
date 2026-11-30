@@ -1,0 +1,29 @@
+# Relay only. Replace the app name with your own unique name (or run `fly launch --no-deploy --copy-config`).
+app = "grill-relay-CHANGEME"
+primary_region = "sin" # Mumbai is not available on Fly.io
+
+[build]
+  dockerfile = "Dockerfile"
+  build-target = "relay"
+
+[env]
+  RELAY_PORT = "8787"
+  # Secrets (SARVAM_API_KEY, RELAY_ALLOWED_ORIGINS): `fly secrets set ...`, never here.
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

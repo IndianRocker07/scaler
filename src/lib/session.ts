@@ -7,7 +7,7 @@ import { startMic, type MicHandle } from "./audio/mic";
 import { PcmPlayer } from "./audio/player";
 import { Vad } from "./audio/vad";
 import { openRelay, type RelaySocket } from "./ws";
-import { fetchDemoRubric, postRubric, RELAY_URL } from "./api";
+import { fetchDemoRubric, postRubric, RELAY_URL, KEY_NOT_SET_MESSAGE, unreachableMessage } from "./api";
 import { matchKeywords, normalize } from "./keywords";
 import { computeScorecard, mergeFillers } from "./metrics";
 
@@ -224,6 +224,7 @@ function onServerMsg(m: ServerMsg) {
       break;
     }
     case "error": {
+      if (m.code === "key_not_set") useApp.setState({ server: { status: "no_key", keys: { sarvam: false, llm: false } } });
       useApp.setState({ error: m.message });
       if (m.fatal) finishSession(false);
       break;
@@ -330,6 +331,8 @@ export async function startSession(): Promise<void> {
   if (starting) return;
   const s0 = st();
   if (!s0.rubric) { useApp.setState({ error: "Load a rubric first." }); return; }
+  if (s0.server.status === "no_key") { useApp.setState({ error: KEY_NOT_SET_MESSAGE }); return; }
+  if (s0.server.status === "unreachable") { useApp.setState({ error: unreachableMessage() }); return; }
   starting = true;
   const { rubric, mode } = s0;
   try {
@@ -341,7 +344,8 @@ export async function startSession(): Promise<void> {
     useApp.setState({ phase: "live", voice: "listening", startedAt: Date.now() });
   } catch (e) {
     teardown(false);
-    const msg = e instanceof Error ? e.message : "Could not start the session.";
+    let msg = e instanceof Error ? e.message : "Could not start the session.";
+    if (/failed to fetch|websocket|network/i.test(msg)) { msg = unreachableMessage(); useApp.setState({ server: { status: "unreachable" } }); }
     const denied = e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");
     useApp.setState({ phase: "setup", voice: "idle", error: denied ? "Microphone access was blocked. Allow the mic and try again." : msg });
   } finally {
